@@ -24,6 +24,8 @@ et-xmlfile==2.0.0
     # via openpyxl
 fonttools==4.69.1
     # via matplotlib
+h5py==3.16.0
+    # via -r requirements.in
 idna==3.22
     # via requests
 jinja2==3.1.6
@@ -35,7 +37,9 @@ lazy-loader==0.6
 markupsafe==3.0.4
     # via jinja2
 matplotlib==3.11.2
-    # via mne
+    # via
+    #   -r requirements.in
+    #   mne
 mne==1.13.2
     # via -r requirements.in
 numpy==2.4.6
@@ -43,6 +47,7 @@ numpy==2.4.6
     #   -r requirements.in
     #   contourpy
     #   edfio
+    #   h5py
     #   matplotlib
     #   mne
     #   pandas

@@ -528,7 +528,7 @@ def _parametres_arbitraires(rng: np.random.Generator) -> dict:
             "part_doublons": r(0.05, 0.25),
             "part_ancres_phase1": r(0.2, 0.6),
         },
-        "taille_bloc": int(rng.integers(5, 12)),
+        "taille_bloc": int(rng.integers(4, 7)),
         "n_entrainement": int(rng.integers(2, 6)),
     }
 
