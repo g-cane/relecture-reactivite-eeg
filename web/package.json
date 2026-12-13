@@ -1,0 +1,19 @@
+{
+  "name": "relecture-reactivite-eeg-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Application web de relecture à l'aveugle de la réactivité EEG (statique, hors ligne)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

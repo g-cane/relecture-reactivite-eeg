@@ -1,0 +1,44 @@
+# Garde-fous anti-données (CAHIER_DES_CHARGES.md, § 8).
+# Installation, une fois par clone :
+#   pip install pre-commit
+#   pre-commit install
+# (les hooks de commit et de push sont installés ensemble, voir ci-dessous).
+# Ne jamais contourner : ni --no-verify, ni git add -f.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: absence-donnees
+        name: absence de données (fichiers du commit)
+        entry: python outils/verifier_absence_donnees.py
+        language: python
+        stages: [pre-commit]
+      - id: absence-donnees-historique
+        name: absence de données (arbre et historique, avant push)
+        entry: python outils/verifier_absence_donnees.py --arbre --historique
+        language: python
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=976, --enforce-all]
+      - id: detect-private-key
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        exclude: \.md$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
