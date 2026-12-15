@@ -31,9 +31,7 @@ from preparation.extraction import (
 @pytest.fixture(scope="module")
 def candidats(base_synthetique):
     cfg = lire_config(Path(base_synthetique["config_local"]))
-    return construire_candidats(
-        lire_tables(cfg.racine_pipeline, cfg.colonne_validite_fantomes), cfg.dossier_edf
-    )
+    return construire_candidats(lire_tables(cfg.racine_pipeline), cfg.dossier_edf)
 
 
 def _un_eligible(candidats, fs: float):

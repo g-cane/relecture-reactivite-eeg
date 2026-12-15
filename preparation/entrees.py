@@ -36,27 +36,31 @@ FICHIERS = {
     "episodes": ("riemann", "reactivite_P_episodes_toutes.csv"),
     "inventaire": ("riemann", "inventaire_annotations.csv"),
     "eeg_inclus": ("riemann", "reactivite_P_eeg_toutes.csv"),
-    **{f"epochs_{k}": ("epochs", f"{k}_10s_post_metadata.xlsx") for k in (*TYPES_STIM, "faux")},
+    **{f"epochs_{k}": ("epochs", f"{k}_10s_metadata.xlsx") for k in (*TYPES_STIM, "faux")},
 }
 
-# Colonnes attendues (§ 3). Pour l'inventaire, dont le cahier des charges ne
-# fixe pas les noms, on accepte plusieurs candidats par rôle.
+# Colonnes attendues (§ 3) ; les autres colonnes sont ignorées.
+COLONNES_EPOCHS = (
+    "file",
+    "onset_s",
+    "fin",
+    "duree_annot_s",
+    "episode_ok",
+    "n_ok_pre",
+    "n_ok_post",
+    "fs_orig",
+)
 COLONNES = {
     "rangs": ("eeg", "pid", "appel", "onset_s", "feature", "q", "type"),
     "episodes": (
         "evenement", "eeg", "pid", "episode", "onset_s", "type", "dt_prec_stim_s",
         "type_prec_stim",
     ),
+    "inventaire": ("file", "onset_s", "duration_s", "type", "ignoree"),
     "eeg_inclus": ("eeg", "pid"),
-    **{f"epochs_{k}": ("file", "onset_s", "duree_annot_s") for k in (*TYPES_STIM, "faux")},
+    **{f"epochs_{k}": COLONNES_EPOCHS for k in TYPES_STIM},
+    "epochs_faux": (*COLONNES_EPOCHS, "dt_prec_s", "dt_suiv_s"),
 }  # fmt: skip
-CANDIDATS_INVENTAIRE = {
-    "eeg": ("eeg", "file", "fichier"),
-    "onset_s": ("onset_s", "onset", "instant_s", "t_s"),
-    "classe": ("classe", "class", "categorie", "type"),
-    "duree_s": ("duree_s", "duration_s", "duration", "duree", "duree_annot_s"),  # facultative
-}
-CANDIDATS_VALIDITE = ("fenetre_valide", "valide", "valid", "fenetre_ok", "ok")
 
 
 class ErreurEntrees(ValueError):
@@ -202,31 +206,7 @@ def lire_table(racine: Path, nom: str, dossier_epochs: Path | None = None) -> pd
 
 
 def colonnes_manquantes(nom: str, colonnes: list[str]) -> list[str]:
-    if nom == "inventaire":
-        return [
-            role
-            for role, candidats in CANDIDATS_INVENTAIRE.items()
-            if role != "duree_s" and not any(c in colonnes for c in candidats)
-        ]
     return [c for c in COLONNES[nom] if c not in colonnes]
-
-
-def _colonne(df: pd.DataFrame, role: str) -> str | None:
-    for c in CANDIDATS_INVENTAIRE[role]:
-        if c in df.columns:
-            return c
-    return None
-
-
-def colonne_validite(episodes: pd.DataFrame, imposee: str | None) -> str | None:
-    if imposee:
-        if imposee not in episodes.columns:
-            raise ErreurEntrees("colonne de validité des fantômes introuvable")
-        return imposee
-    for c in CANDIDATS_VALIDITE:
-        if c in episodes.columns:
-            return c
-    return None
 
 
 def _booleen(serie: pd.Series) -> pd.Series:
@@ -242,22 +222,17 @@ def _booleen(serie: pd.Series) -> pd.Series:
 
 @dataclass
 class Tables:
-    rangs: pd.DataFrame
-    episodes: pd.DataFrame
-    inventaire: pd.DataFrame  # colonnes normalisées : eeg, onset_s, classe, duree_s
+    rangs: pd.DataFrame  # + colonne onset_ms
+    episodes: pd.DataFrame  # + colonne onset_ms
+    inventaire: pd.DataFrame  # colonnes normalisées : eeg, onset_s, classe, duree_s, ignoree
     eeg_inclus: pd.DataFrame
-    durees: dict[str, dict[tuple[str, int], float]]  # type → (eeg, onset_ms) → durée
-    colonne_validite: str | None
+    meta: pd.DataFrame  # métadonnées des époques : source, eeg, onset_ms, fin, …
 
 
-def lire_tables(
-    racine: Path,
-    colonne_validite_imposee: str | None = None,
-    dossier_epochs: Path | None = None,
-) -> Tables:
+def lire_tables(racine: Path, dossier_epochs: Path | None = None) -> Tables:
     brutes = {nom: lire_table(racine, nom, dossier_epochs) for nom in FICHIERS}
     for nom, df in brutes.items():
-        manquantes = colonnes_manquantes(nom, list(df.columns))
+        manquantes = colonnes_manquantes(nom, list(map(str, df.columns)))
         if manquantes:
             raise ErreurEntrees(
                 f"{'/'.join(FICHIERS[nom])} : colonnes attendues manquantes : "
@@ -265,87 +240,110 @@ def lire_tables(
             )
 
     inv = brutes["inventaire"]
-    c_duree = _colonne(inv, "duree_s")
     inventaire = pd.DataFrame(
         {
-            "eeg": inv[_colonne(inv, "eeg")].map(cle_eeg),
-            "onset_s": inv[_colonne(inv, "onset_s")].astype(float),
-            "classe": inv[_colonne(inv, "classe")].map(normaliser_classe),
-            "duree_s": inv[c_duree].astype(float).fillna(0.0) if c_duree else 0.0,
+            "eeg": inv["file"].map(cle_eeg),
+            "onset_s": inv["onset_s"].astype(float),
+            "classe": inv["type"].map(normaliser_classe),
+            "duree_s": inv["duration_s"].astype(float).fillna(0.0),
+            "ignoree": _booleen(inv["ignoree"]),
         }
     )
 
-    durees: dict[str, dict[tuple[str, int], float]] = {}
+    morceaux = []
     for k in (*TYPES_STIM, "faux"):
         df = brutes[f"epochs_{k}"]
-        d: dict[tuple[str, int], float] = {}
-        for f, o, du in zip(df["file"], df["onset_s"], df["duree_annot_s"], strict=True):
-            d[(cle_eeg(f), onset_ms(o))] = float(du)
-        durees[k] = d
+        morceaux.append(
+            pd.DataFrame(
+                {
+                    "source": k,
+                    "eeg": df["file"].map(cle_eeg),
+                    "onset_ms": df["onset_s"].map(onset_ms),
+                    "fin": df["fin"].astype(float),
+                    "duree_annot_s": df["duree_annot_s"].astype(float),
+                    "episode_ok": _booleen(df["episode_ok"]),
+                    "fs_orig": df["fs_orig"].astype(float),
+                }
+            )
+        )
+    meta = pd.concat(morceaux, ignore_index=True)
 
     rangs = brutes["rangs"].copy()
     rangs["eeg"] = rangs["eeg"].map(cle_eeg)
     rangs["type"] = rangs["type"].map(normaliser_classe)
+    rangs["onset_ms"] = rangs["onset_s"].map(onset_ms)
     episodes = brutes["episodes"].copy()
     episodes["eeg"] = episodes["eeg"].map(cle_eeg)
     episodes["evenement"] = episodes["evenement"].map(normaliser_classe)
+    episodes["type"] = episodes["type"].map(normaliser_classe)
+    episodes["onset_ms"] = episodes["onset_s"].map(onset_ms)
     eeg_inclus = brutes["eeg_inclus"].copy()
     eeg_inclus["eeg"] = eeg_inclus["eeg"].map(cle_eeg)
 
     return Tables(
-        rangs=rangs,
-        episodes=episodes,
-        inventaire=inventaire,
-        eeg_inclus=eeg_inclus,
-        durees=durees,
-        colonne_validite=colonne_validite(episodes, colonne_validite_imposee),
+        rangs=rangs, episodes=episodes, inventaire=inventaire, eeg_inclus=eeg_inclus, meta=meta
     )
 
 
 # --------------------------------------------------------------------------
-# Candidats et éligibilité
+# Épisodes analysés, appariement aux métadonnées
 
 
-def _stimulations(tables: Tables) -> pd.DataFrame:
-    r = tables.rangs.copy()
-    r["onset_ms"] = r["onset_s"].map(onset_ms)
-    lignes = []
-    for (eeg, oms), g in r.groupby(["eeg", "onset_ms"], sort=True):
-        types = set(g["type"])
-        if len(types) != 1:
-            raise ErreurEntrees("une stimulation analysée porte plusieurs types")
-        t = types.pop()
-        if t not in TYPES_STIM:
-            raise ErreurEntrees(f"type de stimulation inattendu dans les rangs : {t!r}")
-        q = g.loc[g["feature"] == "I_R", "q"]
-        lignes.append(
-            {
-                "eeg": eeg,
-                "pid": str(g["pid"].iloc[0]),
-                "categorie": t,
-                "onset_ms": oms,
-                "q_IR": float(q.iloc[0]) if len(q) else np.nan,
-            }
-        )
-    return pd.DataFrame(lignes)
+def _source_episode(episodes: pd.DataFrame) -> pd.Series:
+    """Fichier de métadonnées d'un épisode : « faux » pour un fantôme, sinon son type."""
+    return episodes["type"].where(episodes["evenement"] != "faux", "faux")
 
 
-def _fantomes(tables: Tables) -> pd.DataFrame:
-    e = tables.episodes
-    f = e[e["evenement"] == "faux"].copy()
-    if tables.colonne_validite:
-        f = f[_booleen(f[tables.colonne_validite])]
-    f["onset_ms"] = f["onset_s"].map(onset_ms)
-    f = f.drop_duplicates(["eeg", "onset_ms"])
+def episodes_analyses(tables: Tables) -> pd.DataFrame:
+    """Un épisode analysé = une ligne distincte (source, eeg, onset_ms) des épisodes."""
+    e = tables.episodes.assign(source=_source_episode(tables.episodes))
+    e = e.drop_duplicates(["source", "eeg", "onset_ms"])
+    inattendus = sorted(set(e["source"]) - {*TYPES_STIM, "faux"})
+    if inattendus:
+        raise ErreurEntrees(f"type d'épisode inattendu : {len(inattendus)} valeur(s)")
+    ir = tables.rangs[tables.rangs["feature"] == "I_R"].drop_duplicates(["eeg", "onset_ms"])
+    q = dict(zip(zip(ir["eeg"], ir["onset_ms"], strict=True), ir["q"], strict=True))
     return pd.DataFrame(
         {
-            "eeg": f["eeg"].to_numpy(),
-            "pid": f["pid"].astype(str).to_numpy(),
-            "categorie": "fantome",
-            "onset_ms": f["onset_ms"].to_numpy(),
-            "q_IR": np.nan,
+            "eeg": e["eeg"].to_numpy(),
+            "pid": e["pid"].astype(str).to_numpy(),
+            "categorie": e["source"].replace({"faux": "fantome"}).to_numpy(),
+            "source": e["source"].to_numpy(),
+            "onset_ms": e["onset_ms"].to_numpy(),
+            "q_IR": [
+                float(q.get((a, b), np.nan)) if s != "faux" else np.nan
+                for a, b, s in zip(e["eeg"], e["onset_ms"], e["source"], strict=True)
+            ],
         }
     )
+
+
+def _cles(df: pd.DataFrame, source: pd.Series) -> pd.Series:
+    return pd.Series(list(zip(source, df["eeg"], df["onset_ms"], strict=True)), index=df.index)
+
+
+def controles_appariement(tables: Tables) -> dict[str, int]:
+    """Effectifs des incohérences entre tables (aucune ligne n'est renvoyée)."""
+    meta = tables.meta
+    cles_meta = set(_cles(meta, meta["source"]))
+    ok_de = dict(zip(_cles(meta, meta["source"]), meta["episode_ok"], strict=True))
+    r, e = tables.rangs, tables.episodes
+    cles_r = _cles(r, r["type"])
+    cles_e = _cles(e, _source_episode(e))
+    vrais_e = set(cles_e[e["evenement"] != "faux"])
+    stims_r = set(cles_r)
+    ecart_fin = (meta["fin"] - (meta["onset_ms"] / 1000.0 + meta["duree_annot_s"])).abs()
+    return {
+        "rangs : lignes sans métadonnées": int((~cles_r.isin(cles_meta)).sum()),
+        "épisodes : lignes sans métadonnées": int((~cles_e.isin(cles_meta)).sum()),
+        "épisodes avec episode_ok faux": sum(not ok_de[k] for k in set(cles_e) if k in ok_de),
+        "stimulations des rangs absentes des épisodes": len(stims_r - vrais_e),
+        "épisodes réels absents des rangs": len(vrais_e - stims_r),
+        "métadonnées en double (même fichier, EEG, instant)": int(
+            meta.duplicated(["source", "eeg", "onset_ms"]).sum()
+        ),
+        "métadonnées où fin ≠ onset_s + duree_annot_s (> 1 ms)": int((ecart_fin > 1e-3).sum()),
+    }
 
 
 def _intervalle_distance(a0: float, a1: float, b0: np.ndarray, b1: np.ndarray) -> np.ndarray:
@@ -355,6 +353,8 @@ def _intervalle_distance(a0: float, a1: float, b0: np.ndarray, b1: np.ndarray) -
 def calculer_voisins(cands: pd.DataFrame, inventaire: pd.DataFrame) -> pd.DataFrame:
     """``voisin_s`` et ``voisin_affiche`` (§ 4.1), pour la clé seulement."""
     stims = inventaire[inventaire["classe"].isin(CLASSES_STIMULATION)]
+    if "ignoree" in stims:  # traces de relecture : jamais des stimulations voisines
+        stims = stims[~stims["ignoree"].astype(bool)]
     par_eeg = {eeg: g for eeg, g in stims.groupby("eeg")}
     voisin_s, voisin_affiche = [], []
     for eeg, cat, debut, fin in zip(
@@ -386,10 +386,9 @@ def calculer_voisins(cands: pd.DataFrame, inventaire: pd.DataFrame) -> pd.DataFr
 
 @dataclass
 class Candidats:
-    table: pd.DataFrame  # tous les candidats, avec « eligible » et « motif_exclusion »
+    table: pd.DataFrame  # tous les épisodes analysés, avec « eligible » et « motif_exclusion »
     infos_edf: dict[str, InfoEDF]
     eeg_sans_edf: list[str]
-    colonne_validite: str | None
 
     @property
     def eligibles(self) -> pd.DataFrame:
@@ -397,16 +396,17 @@ class Candidats:
 
 
 def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_edf) -> Candidats:
-    """Tous les événements analysés, avec leur éligibilité (§ 4.1)."""
-    cands = pd.concat([_stimulations(tables), _fantomes(tables)], ignore_index=True)
+    """Épisodes analysés (présents dans les épisodes du pipeline), avec leur éligibilité (§ 4.1)."""
+    cands = episodes_analyses(tables)
     cands["onset_s"] = cands["onset_ms"] / 1000.0
-
-    durees = []
-    for eeg, cat, oms in zip(cands["eeg"], cands["categorie"], cands["onset_ms"], strict=True):
-        table = tables.durees["faux" if cat == "fantome" else cat]
-        durees.append(table.get((eeg, oms), np.nan))
-    cands["duree_stim_s"] = durees
-    cands["fin_s"] = cands["onset_s"] + cands["duree_stim_s"].fillna(0.0)
+    meta = tables.meta.drop_duplicates(["source", "eeg", "onset_ms"])
+    cands = cands.merge(
+        meta[["source", "eeg", "onset_ms", "fin", "episode_ok", "fs_orig"]],
+        on=["source", "eeg", "onset_ms"],
+        how="left",
+    )
+    cands["fin_s"] = cands["fin"].astype(float)
+    cands["duree_stim_s"] = cands["fin_s"] - cands["onset_s"]
 
     inclus = dict(zip(tables.eeg_inclus["eeg"], tables.eeg_inclus["pid"].astype(str), strict=True))
     index = indexer_edf(dossier_edf)
@@ -419,30 +419,31 @@ def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_e
             sans_edf.append(eeg)
 
     motifs = []
-    for eeg, du, debut, fin in zip(
-        cands["eeg"], cands["duree_stim_s"], cands["onset_s"], cands["fin_s"], strict=True
+    for eeg, fin, ok, debut in zip(
+        cands["eeg"], cands["fin_s"], cands["episode_ok"], cands["onset_s"], strict=True
     ):
         info = infos.get(eeg)
         if eeg not in inclus:
             motifs.append("EEG non inclus")
         elif info is None:
             motifs.append("EDF introuvable")
+        elif pd.isna(fin):
+            motifs.append("métadonnées introuvables")
+        elif not bool(ok):
+            motifs.append("incohérence : episode_ok faux")
+        elif fin < debut:
+            motifs.append("incohérence : fin avant le début")
         elif info.manquantes:
             motifs.append("voies manquantes")
-        elif pd.isna(du) or du < 0:
-            motifs.append("durée inconnue")
         elif debut - MARGE_TOTALE_S < 0 or fin + MARGE_TOTALE_S > info.duree_s:
             motifs.append("bord de l'enregistrement")
         else:
             motifs.append("")
     cands["motif_exclusion"] = motifs
     cands["eligible"] = cands["motif_exclusion"] == ""
+    cands["fin_s"] = cands["fin_s"].fillna(cands["onset_s"])
     cands["pid"] = [inclus.get(e, p) for e, p in zip(cands["eeg"], cands["pid"], strict=True)]
+    cands = cands.drop(columns=["fin", "episode_ok", "source"])
     cands = calculer_voisins(cands, tables.inventaire)
     cands = cands.sort_values(["eeg", "onset_ms", "categorie"]).reset_index(drop=True)
-    return Candidats(
-        table=cands,
-        infos_edf=infos,
-        eeg_sans_edf=sans_edf,
-        colonne_validite=tables.colonne_validite,
-    )
+    return Candidats(table=cands, infos_edf=infos, eeg_sans_edf=sans_edf)

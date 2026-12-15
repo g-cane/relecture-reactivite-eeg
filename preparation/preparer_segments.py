@@ -115,55 +115,64 @@ def verifier(chemin_config: Path) -> int:
         _sortie(lignes)
         return 1
 
-    tables = E.lire_tables(racine, brut.get("colonne_validite_fantomes"), dossier_epochs)
-    lignes += ["", "2. Effectifs"]
+    tables = E.lire_tables(racine, dossier_epochs)
+    lignes += ["", "2. Effectifs et appariement"]
     inclus = tables.eeg_inclus
     lignes.append(
         f"  EEG inclus : {inclus['eeg'].nunique()} ; patients : {inclus['pid'].nunique()}"
     )
-    r = tables.rangs.assign(oms=tables.rangs["onset_s"].map(E.onset_ms))
-    stims = r.drop_duplicates(["eeg", "oms"])
+    r = tables.rangs
+    stims = r.drop_duplicates(["eeg", "onset_ms"])
     for t in E.TYPES_STIM:
-        lignes.append(f"  stimulations analysées « {t} » : {int((stims['type'] == t).sum())}")
+        lignes.append(f"  stimulations des rangs « {t} » : {int((stims['type'] == t).sum())}")
     autres = sorted(set(stims["type"]) - set(E.TYPES_STIM))
     if autres:
         lignes.append(f"  AUTRES TYPES dans les rangs : {len(autres)} valeur(s) inattendue(s)")
     lignes.append(
-        f"  features par stimulation : {r.groupby(['eeg', 'oms'])['feature'].nunique().max()}"
+        f"  features par stimulation : {r.groupby(['eeg', 'onset_ms'])['feature'].nunique().max()}"
         f" ; feature I_R présente : {'oui' if (r['feature'] == 'I_R').any() else 'NON'}"
     )
-    n_ir = r[r["feature"] == "I_R"].drop_duplicates(["eeg", "oms"]).shape[0]
+    n_ir = r[r["feature"] == "I_R"].drop_duplicates(["eeg", "onset_ms"]).shape[0]
     lignes.append(f"  stimulations avec q de I_R : {n_ir} / {len(stims)}")
     ep = tables.episodes
+    vrais = ep[ep["evenement"] != "faux"]
     lignes.append(
-        f"  épisodes : {int((ep['evenement'] != 'faux').sum())} ; "
-        f"fantômes du pipeline : {int((ep['evenement'] == 'faux').sum())}"
+        "  épisodes réels : "
+        + ", ".join(f"{t} {int((vrais['type'] == t).sum())}" for t in E.TYPES_STIM)
+        + f" ; fantômes : {int((ep['evenement'] == 'faux').sum())}"
     )
-    if tables.colonne_validite:
-        valides = E._booleen(ep.loc[ep["evenement"] == "faux", tables.colonne_validite]).sum()
-        lignes.append(
-            f"  drapeau de validité : colonne « {tables.colonne_validite} » ; "
-            f"fantômes valides : {int(valides)}"
+    autres = sorted(set(vrais["type"]) - set(E.TYPES_STIM))
+    if autres:
+        lignes.append(f"  AUTRES TYPES dans les épisodes : {len(autres)} valeur(s) inattendue(s)")
+    meta = tables.meta
+    par_source = meta.groupby("source")["episode_ok"].agg(["size", "sum"])
+    lignes.append(
+        "  métadonnées (lignes ; dont episode_ok vrai) : "
+        + ", ".join(
+            f"{k} {int(par_source.loc[k, 'size'])} ; {int(par_source.loc[k, 'sum'])}"
+            for k in (*E.TYPES_STIM, "faux")
+            if k in par_source.index
         )
-    else:
-        lignes.append("  drapeau de validité : aucun (tous les fantômes sont candidats)")
-    classes = tables.inventaire["classe"].value_counts()
+    )
+    fs = meta["fs_orig"].value_counts().sort_index()
+    lignes.append("  fs_orig : " + ", ".join(f"{f:g} Hz ({n} époques)" for f, n in fs.items()))
+    lignes.append("  contrôles d'appariement (0 attendu partout) :")
+    for libelle, n in E.controles_appariement(tables).items():
+        lignes.append(f"    {libelle} : {n}{'' if n == 0 else '  <-- À VÉRIFIER'}")
+    inv = tables.inventaire
+    classes = inv["classe"].value_counts()
     if len(classes) <= 15:
         lignes.append(
-            "  inventaire, par classe : " + ", ".join(f"{k} {v}" for k, v in classes.items())
+            "  inventaire, par type (dont ignorées) : "
+            + ", ".join(
+                f"{k} {v} ({int(inv.loc[inv['classe'] == k, 'ignoree'].sum())})"
+                for k, v in classes.items()
+            )
         )
     else:
-        lignes.append(f"  inventaire : {len(classes)} classes distinctes (trop pour être listées)")
-    a_duree = "oui" if (tables.inventaire["duree_s"] != 0).any() else "non"
-    lignes.append(f"  colonne de durée dans l'inventaire : {a_duree}")
-    for k, table in tables.durees.items():
-        if k == "faux":
-            cles = ep.loc[ep["evenement"] == "faux"]
-            cles = set(zip(cles["eeg"], cles["onset_s"].map(E.onset_ms), strict=True))
-        else:
-            sel = stims[stims["type"] == k]
-            cles = set(zip(sel["eeg"], sel["oms"], strict=True))
-        lignes.append(f"  durées appariées ({k}) : {len(cles & set(table))} / {len(cles)}")
+        lignes.append(f"  inventaire : {len(classes)} types distincts (trop pour être listés)")
+    voisines = inv["classe"].isin(E.CLASSES_STIMULATION) & ~inv["ignoree"]
+    lignes.append(f"  annotations comptées comme stimulations voisines : {int(voisines.sum())}")
 
     lignes += ["", "3. EDF"]
     index = E.indexer_edf(dossier_edf)
@@ -177,6 +186,10 @@ def verifier(chemin_config: Path) -> int:
         "  fréquences d'échantillonnage : "
         + ", ".join(f"{f:g} Hz ({n} EDF)" for f, n in frequences.items())
     )
+    fs_edf = {e: i.fs for e, i in infos.items()}
+    m = meta[meta["eeg"].isin(fs_edf)]
+    n_diff = int((m["fs_orig"] != m["eeg"].map(fs_edf)).sum())
+    lignes.append(f"  époques dont fs_orig diffère de la fréquence de l'EDF : {n_diff}")
     lignes.append(
         f"  EDF avec les 8 électrodes : {sum(not i.manquantes for i in infos.values())}"
         f" ; avec une voie ECG : {sum(i.ecg is not None for i in infos.values())}"
@@ -380,9 +393,7 @@ def preparer(config: Config, dossier_engagements: Path, forcer: bool = False) ->
             "seulement si aucun paquet n'a été distribué)."
         )
     graine, sel = lire_ou_creer_graine(secret)
-    tables = E.lire_tables(
-        config.racine_pipeline, config.colonne_validite_fantomes, config.dossier_epochs
-    )
+    tables = E.lire_tables(config.racine_pipeline, config.dossier_epochs)
     cands = E.construire_candidats(tables, config.dossier_edf)
     eligibles = cands.eligibles
     tirage = tirer(eligibles, config, graine)

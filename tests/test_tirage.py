@@ -52,7 +52,6 @@ def config_aleatoire(graine: int) -> Config:
         ),
         taille_bloc=int(r.integers(6, 13)),
         n_entrainement=int(r.integers(0, 5)),
-        colonne_validite_fantomes=None,
         lecture=LECTURE,
     )
 

@@ -19,6 +19,7 @@ from preparation.entrees import (
     chemin_table,
     cle_eeg,
     construire_candidats,
+    controles_appariement,
     correspondance_voies,
     est_ecg,
     lire_tables,
@@ -95,8 +96,7 @@ def test_normaliser_classe():
 @pytest.fixture(scope="module")
 def candidats(base_synthetique):
     cfg = lire_config(Path(base_synthetique["config_local"]))
-    tables = lire_tables(cfg.racine_pipeline, cfg.colonne_validite_fantomes)
-    return construire_candidats(tables, cfg.dossier_edf)
+    return construire_candidats(lire_tables(cfg.racine_pipeline), cfg.dossier_edf)
 
 
 def _attendus(verite: dict) -> pd.DataFrame:
@@ -156,7 +156,6 @@ def test_fantomes_invalides_ecartes(base_synthetique, candidats):
     assert invalides
     presents = set(zip(candidats.table["eeg"], candidats.table["onset_ms"], strict=True))
     assert not (invalides & presents)
-    assert candidats.colonne_validite == "fenetre_valide"
 
 
 def test_infos_edf(base_synthetique, candidats):
@@ -232,14 +231,58 @@ def test_fichier_manquant(tmp_path):
     assert FICHIERS
 
 
-def test_inventaire_colonne_duration_s(base_synthetique, tmp_path):
-    """Noms réels de l'inventaire : file, onset_s, duration_s, type."""
+def test_annotations_ignorees_jamais_voisines():
+    """Traces de relecture (ignoree vrai) : jamais comptées, quel que soit leur type."""
+    inv = pd.DataFrame(
+        {"eeg": ["e"] * 3, "onset_s": [130.0, 300.0, 500.0], "classe": ["appel", "pince", "autre"],
+         "duree_s": [2.0, 2.0, 2.0], "ignoree": [True, False, False]}
+    )  # fmt: skip
+    cands = pd.DataFrame(
+        {"eeg": ["e", "e"], "categorie": ["fantome", "fantome"],
+         "onset_s": [100.0, 480.0], "fin_s": [105.0, 485.0]}
+    )  # fmt: skip
+    v = calculer_voisins(cands, inv)
+    assert list(v["voisin_s"]) == [195.0, 178.0]  # l'appel ignoré et « autre » ne comptent pas
+    assert not v["voisin_affiche"].any()
+
+
+def test_controles_appariement_nuls(base_synthetique):
+    cfg = lire_config(Path(base_synthetique["config_local"]))
+    controles = controles_appariement(lire_tables(cfg.racine_pipeline))
+    assert set(controles.values()) == {0}, controles
+
+
+def _copie_pipeline(base, tmp_path) -> Path:
     racine = tmp_path / "pipeline"
-    shutil.copytree(base_synthetique["racine_pipeline"], racine)
-    chemin = chemin_table(racine, "inventaire")
-    inv = pd.read_csv(chemin)
-    attendu = inv["duree_s"].to_numpy()
-    inv = inv.rename(columns={"eeg": "file", "duree_s": "duration_s", "classe": "type"})
-    inv.to_csv(chemin, index=False)
-    t = lire_tables(racine)
-    np.testing.assert_allclose(t.inventaire["duree_s"].to_numpy(), attendu)
+    shutil.copytree(base["racine_pipeline"], racine)
+    return racine
+
+
+def test_metadonnee_manquante_detectee(base_synthetique, tmp_path):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_appel")
+    m = pd.read_excel(chemin)
+    retiree = m[m["episode_ok"]].iloc[0]
+    m.drop(index=retiree.name).to_excel(chemin, index=False)
+    tables = lire_tables(racine)
+    c = controles_appariement(tables)
+    n_features = tables.rangs["feature"].nunique()
+    assert c["rangs : lignes sans métadonnées"] == n_features
+    assert c["épisodes : lignes sans métadonnées"] == 1
+    t = construire_candidats(tables, Path(base_synthetique["dossier_edf"])).table
+    sel = t[(t["categorie"] == "appel") & (t["onset_ms"] == onset_ms(retiree["onset_s"]))]
+    assert list(sel["motif_exclusion"]) in (["métadonnées introuvables"], ["EEG non inclus"])
+
+
+def test_episode_ok_incoherent_detecte(base_synthetique, tmp_path):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_faux")
+    m = pd.read_excel(chemin)
+    inclus = set(pd.read_csv(chemin_table(racine, "eeg_inclus"))["eeg"])
+    k = m.index[m["episode_ok"] & m["file"].str.removesuffix(".edf").isin(inclus)][0]
+    m.loc[k, "episode_ok"] = False
+    m.to_excel(chemin, index=False)
+    tables = lire_tables(racine)
+    assert controles_appariement(tables)["épisodes avec episode_ok faux"] == 1
+    t = construire_candidats(tables, Path(base_synthetique["dossier_edf"])).table
+    assert (t["motif_exclusion"] == "incohérence : episode_ok faux").sum() == 1

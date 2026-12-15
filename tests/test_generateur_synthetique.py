@@ -27,9 +27,12 @@ COLONNES_ATTENDUES = {
         "type_prec_stim",
     ],
     "riemann/reactivite_P_eeg_toutes.csv": ["eeg", "pid"],
-    "riemann/inventaire_annotations.csv": ["eeg", "onset_s", "classe"],
+    "riemann/inventaire_annotations.csv": ["file", "onset_s", "duration_s", "type", "ignoree"],
     **{
-        f"epochs/{k}_10s_post_metadata.xlsx": ["file", "onset_s", "duree_annot_s"]
+        f"epochs/{k}_10s_metadata.xlsx": [
+            "file", "onset_s", "fin", "duree_annot_s", "episode_ok", "n_ok_pre", "n_ok_post",
+            "fs_orig",
+        ] + (["dt_prec_s", "dt_suiv_s"] if k == "faux" else [])
         for k in ("appel", "clap", "pince", "faux")
     },
 }  # fmt: skip
@@ -106,10 +109,23 @@ def test_determinisme_a_graine_egale(tmp_path: Path):
     assert [e["eeg"] for e in a["eeg"]] != [e["eeg"] for e in c["eeg"]]
 
 
-def test_sans_drapeau_de_validite(tmp_path: Path):
-    gbs.generer(tmp_path / "b", graine=1, n_eeg=8, duree_s=300, avec_drapeau_validite=False)
-    ep = _lire(tmp_path / "b" / "pipeline", "riemann/reactivite_P_episodes_toutes.csv")
-    assert "fenetre_valide" not in ep.columns
+def test_metadonnees(base_synthetique, dossier_base: Path):
+    """Les épisodes analysés sont exactement les époques dont episode_ok est vrai."""
+    racine = dossier_base / "pipeline"
+    episodes = _lire(racine, "riemann/reactivite_P_episodes_toutes.csv")
+    fs = {e["eeg"]: e["fs"] for e in base_synthetique["eeg"]}
+    for k in ("appel", "clap", "pince", "faux"):
+        m = _lire(racine, f"epochs/{k}_10s_metadata.xlsx")
+        assert (~m["episode_ok"]).any(), k  # des époques rejetées existent
+        np.testing.assert_allclose(m["fin"], m["onset_s"] + m["duree_annot_s"], atol=1e-3)
+        eeg = m["file"].str.removesuffix(".edf")
+        assert (m["fs_orig"] == eeg.map(fs)).all()
+        ok = set(zip(eeg[m["episode_ok"]], m.loc[m["episode_ok"], "onset_s"].round(3),
+                     strict=True))  # fmt: skip
+        sel = episodes[
+            (episodes["type"] == k) if k != "faux" else (episodes["evenement"] == "faux")
+        ]
+        assert set(zip(sel["eeg"], sel["onset_s"].round(3), strict=True)) == ok
 
 
 # --------------------------------------------------------------------------
@@ -210,6 +226,7 @@ def test_coherence_des_tables(base_synthetique, dossier_base: Path):
     rangs = _lire(racine, "riemann/reactivite_P_rangs_appels_toutes.csv")
     episodes = _lire(racine, "riemann/reactivite_P_episodes_toutes.csv")
     inventaire = _lire(racine, "riemann/inventaire_annotations.csv")
+    inventaire["eeg"] = inventaire["file"].str.removesuffix(".edf")
 
     assert set(rangs["type"]) == {"appel", "clap", "pince"}
     assert set(episodes["evenement"]) == {"vrai", "faux"}
@@ -225,13 +242,15 @@ def test_coherence_des_tables(base_synthetique, dossier_base: Path):
     # Des erreurs d'arrondi existent : l'appariement doit se faire au millième.
     assert (rangs["onset_s"] != rangs["onset_s"].round(3)).any()
 
-    # Les annotations non analysées existent aussi (mixte, autre, ignorée).
-    assert {"mixte", "autre", "ignoree"} <= set(inventaire["classe"])
+    # Les annotations non analysées existent aussi (mixte, autre, ignorées).
+    assert {"mixte", "autre"} <= set(inventaire["type"])
+    ignorees = inventaire[inventaire["ignoree"]]
+    assert len(ignorees) and set(ignorees["type"]) & {"appel", "clap", "pince"}
 
 
 def test_fantomes(base_synthetique, dossier_base: Path):
     racine = dossier_base / "pipeline"
-    faux = _lire(racine, "epochs/faux_10s_post_metadata.xlsx")
+    faux = _lire(racine, "epochs/faux_10s_metadata.xlsx")
     for e in base_synthetique["eeg"]:
         durees_reelles = {
             round(ev["duree_s"], 3)

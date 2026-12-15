@@ -103,12 +103,12 @@ Colonnes **attendues**, à confirmer par `preparer_segments.py --verifier` :
 | Fichier (relatif à `racine_pipeline`) | Usage |
 |---|---|
 | `riemann\reactivite_P_rangs_appels_toutes.csv` | Stimulations **analysées** des trois types. Colonnes `eeg, pid, appel, onset_s, feature, q, type`. Une stimulation = un couple distinct (`eeg`, `onset_s`), avec `type` ∈ {`appel`, `clap`, `pince`}. Le score de stratification est `q` de la ligne `feature == "I_R"`, qui va **seulement** dans la clé. Les effectifs attendus sont affichés par `--verifier`. |
-| `riemann\reactivite_P_episodes_toutes.csv` | Épisodes et fantômes analysés. Colonnes `evenement, eeg, pid, episode, onset_s, type, dt_prec_stim_s, type_prec_stim`. Les fantômes éligibles sont les lignes où `evenement == "faux"` ; s'il existe un drapeau de validité des fenêtres, on l'utilise. |
-| `epochs\{appel,clap,pince,faux}_10s_post_metadata.xlsx` | Colonnes `file, onset_s, duree_annot_s`. La fin de l'épisode est `onset_s + duree_annot_s`. Les fantômes ont déjà une durée tirée parmi celles des épisodes réels du même fichier. |
-| `riemann\inventaire_annotations.csv` | Toutes les annotations, avec leur instant et leur classe (`appel`, `clap`, `pince`, `mixte`, autre, ignorée). Sert à trouver les stimulations voisines. |
+| `riemann\reactivite_P_episodes_toutes.csv` | Épisodes et fantômes **analysés**. Colonnes `evenement, eeg, pid, episode, onset_s, type, dt_prec_stim_s, type_prec_stim`. Les fantômes sont les lignes où `evenement == "faux"`. Un épisode (vrai ou fantôme) est retenu par le pipeline s'il figure dans cette table. |
+| `epochs\{appel,clap,pince,faux}_10s_metadata.xlsx` | Un fichier par type, sans suffixe `_post`. Colonnes `file, onset_s, fin, duree_annot_s, episode_ok, n_ok_pre, n_ok_post, fs_orig`, plus `dt_prec_s, dt_suiv_s` pour `faux`. `file` est de la forme `RC###.edf`. La fin de l'épisode est `fin`, utilisée directement. Pour un épisode présent dans `reactivite_P_episodes_toutes.csv`, `episode_ok` doit être vrai ; toute incohérence est signalée et l'épisode est écarté. `fs_orig` vaut 256 Hz. Les fantômes ont déjà une durée tirée parmi celles des épisodes réels du même fichier. |
+| `riemann\inventaire_annotations.csv` | Toutes les annotations. Colonnes utiles `file, onset_s, duration_s, type, ignoree`. Sert à trouver les stimulations voisines : seules comptent les annotations dont `type` ∈ {`appel`, `clap`, `pince`, `mixte`} et dont `ignoree` est faux. Les annotations ignorées (traces de relecture « Viewed ») et les autres événements (soins, aspiration…) ne comptent jamais. |
 | `riemann\reactivite_P_eeg_toutes.csv` | EEG inclus (`eeg`, `pid`). |
 
-L'appariement se fait sur `eeg` (ou `file`) et sur `onset_s`, arrondi au millième.
+L'appariement se fait sur l'EEG et sur `onset_s` arrondi au millième. Pour `file`, on retire l'extension `.edf` avant de comparer à `eeg`. Les métadonnées d'un épisode sont cherchées dans le fichier de son type (`faux` pour un fantôme). `--verifier` affiche le nombre de lignes des tables `riemann` qui ne trouvent pas de métadonnées, et le nombre d'incohérences ; 0 est attendu partout. Les fichiers `epochs` peuvent être placés ailleurs grâce à la clé facultative `dossier_epochs` de `config_local.yaml`.
 
 **Voies EDF** : `Fp1, Fp2, T7, C3, C4, T8, O1, O2`, en référence d'enregistrement, plus une voie ECG si elle existe (nom contenant `ECG` ou `EKG`). À l'affichage, T7 s'appelle **T3** et T8 s'appelle **T4**.
 
@@ -120,11 +120,11 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 
 ### 4.1 Éligibilité commune (vrais segments et fantômes)
 
-- L'événement a été analysé par le pipeline (§ 3).
+- L'événement a été analysé par le pipeline : il figure dans `reactivite_P_episodes_toutes.csv`, avec des métadonnées dont `episode_ok` est vrai (§ 3).
 - La fenêtre d'extraction [début − 45 s ; fin + 45 s] est entièrement dans l'enregistrement : 40 s affichées et 5 s de marge pour les filtres, de chaque côté.
 - Les 8 électrodes sont présentes.
 - On calcule, pour la clé seulement :
-  - `voisin_s` : la distance à la plus proche **autre** annotation de stimulation (appel, clap, pince ou mixte), hors de l'épisode lui-même ;
+  - `voisin_s` : la distance à la plus proche **autre** annotation de stimulation (appel, clap, pince ou mixte, non ignorée), hors de l'épisode lui-même ;
   - `voisin_affiche` : vrai si une autre stimulation tombe dans [début − 40 s ; fin + 40 s].
 
 ### 4.2 Phase 1 : appels (critère principal)
@@ -160,7 +160,7 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 ### 4.5 Extraction du signal
 
 - Lecture avec `mne.io.read_raw_edf`, en ne gardant que les voies utiles et la fenêtre [début − 45 s ; fin + 45 s].
-- Rééchantillonnage à **256 Hz** si la fréquence d'origine diffère, avec un filtre anti-repliement (`resample_poly`).
+- Rééchantillonnage à **256 Hz** si la fréquence d'origine diffère, avec un filtre anti-repliement (`resample_poly`). Les EDF de l'étude sont à 256 Hz (`fs_orig`) : c'est une sécurité.
 - Stockage **en référence d'enregistrement**, la moyenne étant retirée sur chaque voie. Les montages et les filtres sont calculés par l'application.
 - Quantification en **int16**, avec une échelle par voie et par segment (en µV par pas). La résolution doit être de 0,1 µV ou mieux, sauf si l'amplitude l'interdit, ce qu'on consigne.
 - **Remplissage à une longueur commune** : 90 s plus la plus longue durée de stimulation. Ainsi, tous les segments ont exactement la même taille, ce qui empêche de distinguer un fantôme, un type ou un doublon par la taille. La longueur utile est stockée **dans la partie chiffrée**.

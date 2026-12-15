@@ -43,7 +43,6 @@ class Config:
     phase2: ParamsPhase2
     taille_bloc: int
     n_entrainement: int
-    colonne_validite_fantomes: str | None
     lecture: dict
     dossier_epochs: Path | None = None  # par défaut : <racine_pipeline>/epochs
 
@@ -108,9 +107,6 @@ def lire_config(chemin: Path | str) -> Config:
     types = tuple(p2.get("types") or ())
     if not types or not set(types) <= {"clap", "pince"} or len(set(types)) != len(types):
         raise ErreurConfig("phase2.types : sous-ensemble non vide de [clap, pince] attendu.")
-    colonne_validite = d.get("colonne_validite_fantomes")
-    if colonne_validite is not None and not isinstance(colonne_validite, str):
-        raise ErreurConfig("colonne_validite_fantomes : nom de colonne attendu.")
 
     return Config(
         dossier_edf=_chemin(d, "dossier_edf", doit_exister=True),
@@ -129,7 +125,6 @@ def lire_config(chemin: Path | str) -> Config:
         ),
         taille_bloc=_entier(d, "taille_bloc", 2),
         n_entrainement=_entier(d, "n_entrainement", 0),
-        colonne_validite_fantomes=colonne_validite,
         lecture=charger_lecture(),
         dossier_epochs=(
             _chemin(d, "dossier_epochs", doit_exister=True)

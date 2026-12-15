@@ -86,7 +86,7 @@ class Evenement:
     analyse: bool = False  # retenu par le pipeline (appel, clap, pince seulement)
     reponse: str | None = None  # acceleration, ralentissement, sirpids
     artefact: str | None = None  # muscle, mouvement
-    fenetre_valide: bool = True
+    fenetre_valide: bool = True  # fantômes : episode_ok du pipeline
 
 
 @dataclass
@@ -195,7 +195,6 @@ def _placer_evenements(rng: np.random.Generator, profil: ProfilEEG, i: int) -> N
             p_artefact = 0.3 if classe == "pince" else 0.15
             if rng.random() < p_artefact:
                 ev.artefact = str(rng.choice(["muscle", "mouvement"]))
-            ev.fenetre_valide = bool(rng.random() < 0.95)
         evenements.append(ev)
         # Écarts variés : certains sont courts (stimulations rapprochées).
         t += duree + float(rng.uniform(15.0, 120.0))
@@ -439,21 +438,47 @@ def _tables(rng: np.random.Generator, profils: list[ProfilEEG]) -> dict[str, pd.
             key=lambda e: e.onset_s,
         )
         for e in p.evenements:
+            ignoree = e.classe == "ignoree"  # trace de relecture « Viewed »
             inventaire.append(
                 {
-                    "eeg": p.eeg,
+                    "file": f"{p.eeg}.edf",
+                    "source": "synthetique",
                     "onset_s": e.onset_s,
-                    "duree_s": e.duree_s,
-                    "libelle": e.libelle,
-                    "classe": e.classe,
+                    "duration_s": e.duree_s,
+                    "description": e.libelle,
+                    "ignoree": ignoree,
+                    "type": str(rng.choice([*TYPES_STIM, "autre"])) if ignoree else e.classe,
                 }
             )
-        tous = sorted(
-            [e for e in p.evenements if e.classe in TYPES_STIM and e.analyse] + p.fantomes,
+        # Métadonnées : toutes les époques examinées par le pipeline ; seules
+        # celles où episode_ok est vrai figurent dans les épisodes analysés.
+        examines = sorted(
+            [e for e in p.evenements if e.classe in TYPES_STIM] + p.fantomes,
             key=lambda e: e.onset_s,
         )
         n_episode = {"vrai": 0, "faux": 0}
-        for e in tous:
+        for e in examines:
+            ok = e.analyse if e.classe in TYPES_STIM else e.fenetre_valide
+            ligne = {
+                "file": f"{p.eeg}.edf",
+                "onset_s": _avec_bruit_flottant(rng, e.onset_s),
+                "fin": round(e.onset_s + e.duree_s, 3),
+                "duree_annot_s": e.duree_s,
+                "episode_ok": ok,
+                "n_ok_pre": int(rng.integers(2, 5)) if ok else int(rng.integers(0, 2)),
+                "n_ok_post": int(rng.integers(2, 5)) if ok else int(rng.integers(0, 2)),
+                "fs_orig": p.fs,
+            }
+            if e.classe == "faux":
+                avant = [s.onset_s + s.duree_s for s in stims if s.onset_s + s.duree_s <= e.onset_s]
+                apres = [s.onset_s for s in stims if s.onset_s >= e.onset_s + e.duree_s]
+                ligne["dt_prec_s"] = round(e.onset_s - max(avant), 3) if avant else np.nan
+                ligne["dt_suiv_s"] = (
+                    round(min(apres) - e.onset_s - e.duree_s, 3) if apres else np.nan
+                )
+            metadonnees[e.classe].append(ligne)
+            if not ok:
+                continue
             precedentes = [s for s in stims if s.onset_s < e.onset_s]
             prec = precedentes[-1] if precedentes else None
             evenement = "faux" if e.classe == "faux" else "vrai"
@@ -470,14 +495,6 @@ def _tables(rng: np.random.Generator, profils: list[ProfilEEG]) -> dict[str, pd.
                         round(e.onset_s - (prec.onset_s + prec.duree_s), 3) if prec else np.nan
                     ),
                     "type_prec_stim": prec.classe if prec else "",
-                    "fenetre_valide": e.fenetre_valide,
-                }
-            )
-            metadonnees[e.classe].append(
-                {
-                    "file": f"{p.eeg}.edf",
-                    "onset_s": _avec_bruit_flottant(rng, e.onset_s),
-                    "duree_annot_s": e.duree_s,
                 }
             )
             if e.classe in TYPES_STIM:
@@ -506,10 +523,11 @@ def _tables(rng: np.random.Generator, profils: list[ProfilEEG]) -> dict[str, pd.
             [{"eeg": p.eeg, "pid": p.pid} for p in profils if p.inclus]
         ),
     }
+    colonnes = ["file", "onset_s", "fin", "duree_annot_s", "episode_ok", "n_ok_pre",
+                "n_ok_post", "fs_orig"]  # fmt: skip
     for k, lignes in metadonnees.items():
-        tables[f"epochs/{k}_10s_post_metadata.xlsx"] = pd.DataFrame(
-            lignes, columns=["file", "onset_s", "duree_annot_s"]
-        )
+        cols = colonnes + (["dt_prec_s", "dt_suiv_s"] if k == "faux" else [])
+        tables[f"epochs/{k}_10s_metadata.xlsx"] = pd.DataFrame(lignes, columns=cols)
     return tables
 
 
@@ -554,7 +572,6 @@ def generer(
     graine: int = 0,
     n_eeg: int = 12,
     duree_s: float = 1200.0,
-    avec_drapeau_validite: bool = True,
 ) -> dict:
     """Génère la base synthétique dans ``dossier`` et renvoie son manifeste."""
     dossier = _verifier_dossier(Path(dossier))
@@ -575,8 +592,6 @@ def generer(
         _ecrire_edf(rng_signaux, p, dossier_edf / f"{p.eeg}.edf")
 
     for relatif, table in _tables(rng_tables, profils).items():
-        if not avec_drapeau_validite and "fenetre_valide" in table:
-            table = table.drop(columns="fenetre_valide")
         chemin = racine_pipeline / relatif
         if chemin.suffix == ".csv":
             table.to_csv(chemin, index=False)
@@ -622,7 +637,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--graine", type=int, default=0)
     parser.add_argument("--n-eeg", type=int, default=12)
     parser.add_argument("--duree-s", type=float, default=1200.0)
-    parser.add_argument("--sans-drapeau-validite", action="store_true")
     args = parser.parse_args(argv)
     try:
         m = generer(
@@ -630,7 +644,6 @@ def main(argv: list[str] | None = None) -> int:
             graine=args.graine,
             n_eeg=args.n_eeg,
             duree_s=args.duree_s,
-            avec_drapeau_validite=not args.sans_drapeau_validite,
         )
     except ValueError as e:
         print(e, file=sys.stderr)
