@@ -497,7 +497,7 @@ def _tables(rng: np.random.Generator, profils: list[ProfilEEG]) -> dict[str, pd.
                     "type_prec_stim": prec.classe if prec else "",
                 }
             )
-            if e.classe in TYPES_STIM:
+            if e.classe in TYPES_STIM and p.inclus:  # rangs : EEG inclus seulement
                 compteur[e.classe] += 1
                 for feature in FEATURES:
                     if feature == "I_R":

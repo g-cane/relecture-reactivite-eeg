@@ -333,22 +333,53 @@ def controles_appariement(tables: Tables) -> dict[str, int]:
     cles_meta = set(_cles(meta, meta["source"]))
     ok_de = dict(zip(_cles(meta, meta["source"]), meta["episode_ok"], strict=True))
     r, e = tables.rangs, tables.episodes
+    inclus = set(tables.eeg_inclus["eeg"])
     cles_r = _cles(r, r["type"])
     cles_e = _cles(e, _source_episode(e))
-    vrais_e = set(cles_e[e["evenement"] != "faux"])
+    vrais = e["evenement"] != "faux"
+    vrais_e = set(cles_e[vrais])
+    vrais_inclus = set(cles_e[vrais & e["eeg"].isin(inclus)])
     stims_r = set(cles_r)
     ecart_fin = (meta["fin"] - (meta["onset_ms"] / 1000.0 + meta["duree_annot_s"])).abs()
+    ecart_fin = ecart_fin.fillna(np.inf)  # une valeur manquante compte comme un écart
     return {
         "rangs : lignes sans métadonnées": int((~cles_r.isin(cles_meta)).sum()),
         "épisodes : lignes sans métadonnées": int((~cles_e.isin(cles_meta)).sum()),
         "épisodes avec episode_ok faux": sum(not ok_de[k] for k in set(cles_e) if k in ok_de),
         "stimulations des rangs absentes des épisodes": len(stims_r - vrais_e),
-        "épisodes réels absents des rangs": len(vrais_e - stims_r),
+        "épisodes réels d'EEG inclus absents des rangs": len(vrais_inclus - stims_r),
         "métadonnées en double (même fichier, EEG, instant)": int(
             meta.duplicated(["source", "eeg", "onset_ms"]).sum()
         ),
-        "métadonnées où fin ≠ onset_s + duree_annot_s (> 1 ms)": int((ecart_fin > 1e-3).sum()),
+        "métadonnées où fin ≠ onset_s + duree_annot_s (> 1 ms ou manquant)": int(
+            (ecart_fin > 1e-3).sum()
+        ),
     }
+
+
+def diagnostic_durees(tables: Tables) -> dict[str, dict[str, int]]:
+    """Par fichier de métadonnées, pour les épisodes analysés seulement : effectifs
+    des durées manquantes, négatives ou nulles, et de fin − onset_s par classe."""
+    e = tables.episodes
+    cles_e = set(_cles(e, _source_episode(e)))
+    meta = tables.meta
+    m = meta[_cles(meta, meta["source"]).isin(cles_e)]
+    sortie = {}
+    for k in (*TYPES_STIM, "faux"):
+        g = m[m["source"] == k]
+        d = g["fin"] - g["onset_ms"] / 1000.0
+        sortie[k] = {
+            "analysés": len(g),
+            "fin manquante": int(g["fin"].isna().sum()),
+            "duree_annot_s manquante": int(g["duree_annot_s"].isna().sum()),
+            "duree_annot_s < 0": int((g["duree_annot_s"] < 0).sum()),
+            "duree_annot_s = 0": int((g["duree_annot_s"] == 0).sum()),
+            "fin − onset_s < −60 s": int((d < -60).sum()),
+            "−60 ≤ fin − onset_s < 0 s": int(((d >= -60) & (d < 0)).sum()),
+            "0 ≤ fin − onset_s ≤ 60 s": int(((d >= 0) & (d <= 60)).sum()),
+            "fin − onset_s > 60 s": int((d > 60).sum()),
+        }
+    return sortie
 
 
 def _intervalle_distance(a0: float, a1: float, b0: np.ndarray, b1: np.ndarray) -> np.ndarray:

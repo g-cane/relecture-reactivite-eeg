@@ -237,7 +237,10 @@ def test_coherence_des_tables(base_synthetique, dossier_base: Path):
     stims = cles(rangs)
     # Chaque stimulation analysée a une ligne I_R, un épisode et une annotation.
     assert cles(rangs[rangs["feature"] == "I_R"]) == stims
-    assert stims == cles(episodes[episodes["evenement"] == "vrai"])
+    inclus = {e["eeg"] for e in base_synthetique["eeg"] if e["inclus"]}
+    vrais = episodes[episodes["evenement"] == "vrai"]
+    assert stims == cles(vrais[vrais["eeg"].isin(inclus)])  # rangs : EEG inclus seulement
+    assert cles(vrais[~vrais["eeg"].isin(inclus)])  # épisodes d'EEG non inclus : présents
     assert stims <= cles(inventaire)
     # Des erreurs d'arrondi existent : l'appariement doit se faire au millième.
     assert (rangs["onset_s"] != rangs["onset_s"].round(3)).any()

@@ -159,6 +159,11 @@ def verifier(chemin_config: Path) -> int:
     lignes.append("  contrôles d'appariement (0 attendu partout) :")
     for libelle, n in E.controles_appariement(tables).items():
         lignes.append(f"    {libelle} : {n}{'' if n == 0 else '  <-- À VÉRIFIER'}")
+    non_inclus = ep[(ep["evenement"] != "faux") & ~ep["eeg"].isin(set(inclus["eeg"]))]
+    lignes.append(f"  épisodes réels d'EEG non inclus (sans rangs, normal) : {len(non_inclus)}")
+    lignes.append("  durées des épisodes analysés, par fichier de métadonnées :")
+    for k, d in E.diagnostic_durees(tables).items():
+        lignes.append(f"    {k} : " + " ; ".join(f"{a} {n}" for a, n in d.items()))
     inv = tables.inventaire
     classes = inv["classe"].value_counts()
     if len(classes) <= 15:

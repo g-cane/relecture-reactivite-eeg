@@ -21,6 +21,7 @@ from preparation.entrees import (
     construire_candidats,
     controles_appariement,
     correspondance_voies,
+    diagnostic_durees,
     est_ecg,
     lire_info_edf,
     lire_tables,
@@ -334,3 +335,28 @@ def test_edf_illisible_ecarte(base_synthetique, tmp_path):
     cfg = lire_config(Path(base_synthetique["config_local"]))
     t = construire_candidats(lire_tables(cfg.racine_pipeline), dossier).table
     assert set(t.loc[t["eeg"] == inclus, "motif_exclusion"]) == {"EDF illisible"}
+
+
+def test_diagnostic_durees(base_synthetique, tmp_path):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_faux")
+    m = pd.read_excel(chemin)
+    k = m.index[m["episode_ok"]][:3]
+    m.loc[k, "fin"] = m.loc[k, "onset_s"] - 5.0  # fin avant le début
+    m.loc[k, "duree_annot_s"] = np.nan
+    m.to_excel(chemin, index=False)
+    tables = lire_tables(racine)
+    d = diagnostic_durees(tables)["faux"]
+    assert d["duree_annot_s manquante"] == 3 and d["−60 ≤ fin − onset_s < 0 s"] == 3
+    assert diagnostic_durees(tables)["appel"]["0 ≤ fin − onset_s ≤ 60 s"] > 0
+    c = controles_appariement(tables)
+    assert c["métadonnées où fin ≠ onset_s + duree_annot_s (> 1 ms ou manquant)"] == 3
+
+
+def test_episodes_d_eeg_non_inclus_sans_rangs_normaux(base_synthetique):
+    """Les rangs ne couvrent que les EEG inclus : pas d'alerte pour les autres."""
+    cfg = lire_config(Path(base_synthetique["config_local"]))
+    tables = lire_tables(cfg.racine_pipeline)
+    non_inclus = [e["eeg"] for e in base_synthetique["eeg"] if not e["inclus"]]
+    tables.rangs = tables.rangs[~tables.rangs["eeg"].isin(non_inclus)]
+    assert controles_appariement(tables)["épisodes réels d'EEG inclus absents des rangs"] == 0
