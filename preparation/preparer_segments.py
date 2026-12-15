@@ -180,7 +180,15 @@ def verifier(chemin_config: Path) -> int:
     eegs = sorted(set(inclus["eeg"]))
     trouves = [e for e in eegs if e in index]
     lignes.append(f"  EEG inclus avec un EDF : {len(trouves)} / {len(eegs)}")
-    infos = {e: E.lire_info_edf(index[e]) for e in trouves}
+    infos, n_illisibles = {}, 0
+    for e in trouves:
+        try:
+            infos[e] = E.lire_info_edf(index[e])
+        except Exception:  # noqa: BLE001 - compté, jamais nommé
+            n_illisibles += 1
+    lignes.append(
+        f"  EDF illisibles : {n_illisibles}{'' if n_illisibles == 0 else '  <-- À VÉRIFIER'}"
+    )
     frequences = pd.Series([i.fs for i in infos.values()]).value_counts().sort_index()
     lignes.append(
         "  fréquences d'échantillonnage : "
@@ -515,6 +523,25 @@ def _ecrire_journal(
     chemin.write_text("\n".join(lignes) + "\n", encoding="utf-8")
 
 
+def _erreur_inattendue(e: BaseException) -> str:
+    import traceback
+
+    racine = str(RACINE_DEPOT)
+    lieux = [
+        f"{Path(f.filename).relative_to(racine).as_posix()}:{f.lineno} ({f.name})"
+        for f in traceback.extract_tb(e.__traceback__)
+        if f.filename.startswith(racine)
+    ]
+    message = masquer(str(e)).replace("\\", "/")
+    message = " ".join(
+        m for m in message.split() if "/" not in m and not m.lower().endswith(".edf")
+    )
+    return (
+        f"Erreur inattendue ({type(e).__name__}) : {message}\n"
+        f"  dans : {' <- '.join(reversed(lieux)) or 'bibliothèque externe'}"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Préparation des segments à relire.")
     parser.add_argument("--config", type=Path, default=Path("config_local.yaml"))
@@ -535,6 +562,12 @@ def main(argv: list[str] | None = None) -> int:
     except (ErreurConfig, E.ErreurEntrees, ErreurTirage) as e:
         print(f"Erreur : {masquer(str(e))}", file=sys.stderr)
         return 2
+    except Exception as e:  # noqa: BLE001
+        # Pas de trace complète : un message de bibliothèque peut citer un chemin
+        # ou un nom de fichier. On donne le type, le message masqué et l'endroit
+        # du code du dépôt où l'erreur est survenue.
+        print(_erreur_inattendue(e), file=sys.stderr)
+        return 3
     cle = r["tirage"].cle
     print("Préparation terminée.")
     for phase in (1, 2):

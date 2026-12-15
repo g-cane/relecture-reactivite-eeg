@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 from scipy.signal import resample_poly
 
-from preparation.entrees import NOM_AFFICHE, VOIES_EDF, InfoEDF
+from preparation.entrees import ENCODAGE_ANNOTATIONS, NOM_AFFICHE, VOIES_EDF, InfoEDF
 
 INT16_MAX = 32767
 SEUIL_PLAT_UV = 0.1  # écart type en dessous duquel une voie est dite plate
@@ -58,7 +58,11 @@ class LecteurEDF:
         if info.chemin not in self._ouverts:
             utiles = [info.voies[v] for v in VOIES_EDF] + ([info.ecg] if info.ecg else [])
             self._ouverts[info.chemin] = mne.io.read_raw_edf(
-                info.chemin, include=utiles, preload=False, verbose="ERROR"
+                info.chemin,
+                include=utiles,
+                preload=False,
+                encoding=ENCODAGE_ANNOTATIONS,
+                verbose="ERROR",
             )
         return self._ouverts[info.chemin]
 

@@ -148,10 +148,15 @@ def correspondance_voies(
     return voies, (ecgs[0] if ecgs else None), manquantes, remarques
 
 
+# Les annotations des EDF ne servent pas (l'inventaire vient du pipeline), mais MNE
+# les décode à l'ouverture : latin-1 décode tout octet, accents compris, sans échec.
+ENCODAGE_ANNOTATIONS = "latin1"
+
+
 def lire_info_edf(chemin: Path) -> InfoEDF:
     import mne
 
-    raw = mne.io.read_raw_edf(chemin, preload=False, verbose="ERROR")
+    raw = mne.io.read_raw_edf(chemin, preload=False, encoding=ENCODAGE_ANNOTATIONS, verbose="ERROR")
     libelles = list(raw.ch_names)
     voies, ecg, manquantes, remarques = correspondance_voies(libelles)
     return InfoEDF(
@@ -412,11 +417,15 @@ def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_e
     index = indexer_edf(dossier_edf)
     infos: dict[str, InfoEDF] = {}
     sans_edf = []
+    illisibles: set[str] = set()
     for eeg in sorted(set(cands["eeg"]) & set(inclus)):
-        if eeg in index:
-            infos[eeg] = lire_edf(index[eeg])
-        else:
+        if eeg not in index:
             sans_edf.append(eeg)
+            continue
+        try:
+            infos[eeg] = lire_edf(index[eeg])
+        except Exception:  # noqa: BLE001 - EDF corrompu : écarté et compté, sans son nom
+            illisibles.add(eeg)
 
     motifs = []
     for eeg, fin, ok, debut in zip(
@@ -425,6 +434,8 @@ def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_e
         info = infos.get(eeg)
         if eeg not in inclus:
             motifs.append("EEG non inclus")
+        elif eeg in illisibles:
+            motifs.append("EDF illisible")
         elif info is None:
             motifs.append("EDF introuvable")
         elif pd.isna(fin):

@@ -248,3 +248,31 @@ def test_dossier_epochs_configurable(base_synthetique, tmp_path, capsys):
     texte = capsys.readouterr().out
     assert "(dossier_epochs)/appel_10s_metadata.xlsx" in texte
     assert lire_config(p).dossier_epochs == epochs
+
+
+def test_verifier_edf_illisible_compte_sans_nom(base_synthetique, tmp_path, capsys):
+    dossier = tmp_path / "edf"
+    shutil.copytree(base_synthetique["dossier_edf"], dossier)
+    inclus = [e for e in base_synthetique["eeg"] if e["inclus"]][0]["eeg"]
+    (dossier / f"{inclus}.edf").write_bytes(b"pas un EDF" * 10)
+    cfg = yaml.safe_load(Path(base_synthetique["config_local"]).read_text(encoding="utf-8"))
+    cfg["dossier_edf"] = str(dossier)
+    p = tmp_path / "config_local.yaml"
+    p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    assert ps.main(["--verifier", "--config", str(p)]) == 0
+    texte = capsys.readouterr().out
+    assert "EDF illisibles : 1  <-- À VÉRIFIER" in texte
+    assert inclus not in texte
+
+
+def test_erreur_inattendue_masquee():
+    code = "R" + "C" + "123"
+    try:
+        raise RuntimeError(
+            f"échec sur C:\\donnees\\{code}_x.edf et /home/u/{code}.edf : octet 0xe9"
+        )
+    except RuntimeError as e:
+        texte = ps._erreur_inattendue(e)
+    assert code not in texte and ".edf" not in texte and "donnees" not in texte
+    assert "RuntimeError" in texte and "octet 0xe9" in texte
+    assert "tests/test_preparer_segments.py" in texte

@@ -22,6 +22,7 @@ from preparation.entrees import (
     controles_appariement,
     correspondance_voies,
     est_ecg,
+    lire_info_edf,
     lire_tables,
     nom_electrode,
     normaliser_classe,
@@ -286,3 +287,50 @@ def test_episode_ok_incoherent_detecte(base_synthetique, tmp_path):
     assert controles_appariement(tables)["épisodes avec episode_ok faux"] == 1
     t = construire_candidats(tables, Path(base_synthetique["dossier_edf"])).table
     assert (t["motif_exclusion"] == "incohérence : episode_ok faux").sum() == 1
+
+
+# --------------------------------------------------------------------------
+# EDF réels : annotations en latin-1, fichiers corrompus
+
+ACCENTS_UTF8 = {
+    "appel pr\u00e9nom": "appel pr\u00e9enom",  # é (2 octets UTF-8) → é latin-1 + « e »
+    "Imp\u00e9dance": "Imp\u00e9edance",
+    "Pince trap\u00e8ze": "Pince trap\u00e8eze",
+}
+
+
+def _edf_latin1(base: dict, dossier: Path) -> Path:
+    """Copie d'un EDF synthétique dont une annotation accentuée est réécrite en
+    latin-1, à longueur égale (cas des EDF de l'étude)."""
+    for chemin in sorted(Path(base["dossier_edf"]).glob("*.edf")):
+        brut = chemin.read_bytes()
+        for utf8, latin in ACCENTS_UTF8.items():
+            if utf8.encode() in brut:
+                cible = dossier / chemin.name
+                cible.write_bytes(brut.replace(utf8.encode(), latin.encode("latin1")))
+                return cible
+    pytest.skip("aucune annotation accentuée dans la base synthétique")
+
+
+def test_edf_annotations_latin1(base_synthetique, tmp_path):
+    import mne
+
+    chemin = _edf_latin1(base_synthetique, tmp_path)
+    with pytest.raises(Exception, match="latin1"):  # le défaut de MNE échoue bien
+        mne.io.read_raw_edf(chemin, preload=False, verbose="ERROR")
+    info = lire_info_edf(chemin)
+    assert not info.manquantes or info.manquantes == ["O2"]
+    from preparation.extraction import extraire_segment
+
+    s = extraire_segment(info, 100.0, 102.0)
+    assert s.donnees.shape[0] >= 8
+
+
+def test_edf_illisible_ecarte(base_synthetique, tmp_path):
+    dossier = tmp_path / "edf"
+    shutil.copytree(base_synthetique["dossier_edf"], dossier)
+    inclus = [e for e in base_synthetique["eeg"] if e["inclus"]][0]["eeg"]
+    (dossier / f"{inclus}.edf").write_bytes(b"pas un EDF" * 10)
+    cfg = lire_config(Path(base_synthetique["config_local"]))
+    t = construire_candidats(lire_tables(cfg.racine_pipeline), dossier).table
+    assert set(t.loc[t["eeg"] == inclus, "motif_exclusion"]) == {"EDF illisible"}
