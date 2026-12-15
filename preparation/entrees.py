@@ -54,7 +54,7 @@ CANDIDATS_INVENTAIRE = {
     "eeg": ("eeg", "file", "fichier"),
     "onset_s": ("onset_s", "onset", "instant_s", "t_s"),
     "classe": ("classe", "class", "categorie", "type"),
-    "duree_s": ("duree_s", "duration", "duree", "duree_annot_s"),  # facultative
+    "duree_s": ("duree_s", "duration_s", "duration", "duree", "duree_annot_s"),  # facultative
 }
 CANDIDATS_VALIDITE = ("fenetre_valide", "valide", "valid", "fenetre_ok", "ok")
 
@@ -177,12 +177,25 @@ def indexer_edf(dossier: Path) -> dict[str, Path]:
 # Lecture des tables
 
 
-def chemin_table(racine: Path, nom: str) -> Path:
+def chemin_table(racine: Path, nom: str, dossier_epochs: Path | None = None) -> Path:
+    """Chemin d'une table ; les fichiers « epochs » peuvent être ailleurs (dossier_epochs)."""
+    if dossier_epochs is not None and FICHIERS[nom][0] == "epochs":
+        return Path(dossier_epochs) / FICHIERS[nom][-1]
     return racine.joinpath(*FICHIERS[nom])
 
 
-def lire_table(racine: Path, nom: str) -> pd.DataFrame:
-    chemin = chemin_table(racine, nom)
+def chercher_ailleurs(racine: Path, nom: str) -> list[str]:
+    """Emplacements (relatifs à la racine) d'un fichier attendu mais absent de sa place."""
+    fichier = FICHIERS[nom][-1].lower()
+    return sorted(
+        p.relative_to(racine).as_posix()
+        for p in racine.rglob("*")
+        if p.is_file() and p.name.lower() == fichier
+    )
+
+
+def lire_table(racine: Path, nom: str, dossier_epochs: Path | None = None) -> pd.DataFrame:
+    chemin = chemin_table(racine, nom, dossier_epochs)
     if not chemin.is_file():
         raise ErreurEntrees(f"fichier manquant : {'/'.join(FICHIERS[nom])}")
     return pd.read_csv(chemin) if chemin.suffix == ".csv" else pd.read_excel(chemin)
@@ -237,8 +250,12 @@ class Tables:
     colonne_validite: str | None
 
 
-def lire_tables(racine: Path, colonne_validite_imposee: str | None = None) -> Tables:
-    brutes = {nom: lire_table(racine, nom) for nom in FICHIERS}
+def lire_tables(
+    racine: Path,
+    colonne_validite_imposee: str | None = None,
+    dossier_epochs: Path | None = None,
+) -> Tables:
+    brutes = {nom: lire_table(racine, nom, dossier_epochs) for nom in FICHIERS}
     for nom, df in brutes.items():
         manquantes = colonnes_manquantes(nom, list(df.columns))
         if manquantes:

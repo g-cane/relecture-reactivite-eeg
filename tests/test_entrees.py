@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -229,3 +230,16 @@ def test_fichier_manquant(tmp_path):
     with pytest.raises(ErreurEntrees, match="fichier manquant"):
         lire_tables(tmp_path)
     assert FICHIERS
+
+
+def test_inventaire_colonne_duration_s(base_synthetique, tmp_path):
+    """Noms réels de l'inventaire : file, onset_s, duration_s, type."""
+    racine = tmp_path / "pipeline"
+    shutil.copytree(base_synthetique["racine_pipeline"], racine)
+    chemin = chemin_table(racine, "inventaire")
+    inv = pd.read_csv(chemin)
+    attendu = inv["duree_s"].to_numpy()
+    inv = inv.rename(columns={"eeg": "file", "duree_s": "duration_s", "classe": "type"})
+    inv.to_csv(chemin, index=False)
+    t = lire_tables(racine)
+    np.testing.assert_allclose(t.inventaire["duree_s"].to_numpy(), attendu)

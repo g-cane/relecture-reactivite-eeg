@@ -216,3 +216,35 @@ def test_refus_sans_forcer(preparation):
 
 def test_dossier_engagements_par_defaut_dans_le_depot():
     assert ps.RACINE_DEPOT / "engagements" == Path(ps.__file__).resolve().parents[1] / "engagements"
+
+
+def _base_epochs_deplaces(base: dict, tmp: Path) -> tuple[Path, Path]:
+    """Copie du pipeline où les fichiers epochs sont rangés dans un autre sous-dossier."""
+    racine = tmp / "pipeline"
+    shutil.copytree(base["racine_pipeline"], racine)
+    (racine / "epochs").rename(racine / "sorties_epochs")
+    cfg = yaml.safe_load(Path(base["config_local"]).read_text(encoding="utf-8"))
+    cfg["racine_pipeline"] = str(racine)
+    p = tmp / "config_local.yaml"
+    p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    return p, racine / "sorties_epochs"
+
+
+def test_verifier_trouve_les_epochs_ailleurs(base_synthetique, tmp_path, capsys):
+    p, _ = _base_epochs_deplaces(base_synthetique, tmp_path)
+    assert ps.main(["--verifier", "--config", str(p)]) == 1
+    texte = capsys.readouterr().out
+    assert "epochs/appel_10s_post_metadata.xlsx : FICHIER MANQUANT" in texte
+    assert "trouvé ailleurs sous racine_pipeline : sorties_epochs/appel_10s_post_metadata" in texte
+    assert str(tmp_path) not in texte  # chemins relatifs seulement
+
+
+def test_dossier_epochs_configurable(base_synthetique, tmp_path, capsys):
+    p, epochs = _base_epochs_deplaces(base_synthetique, tmp_path)
+    cfg = yaml.safe_load(p.read_text(encoding="utf-8"))
+    cfg["dossier_epochs"] = str(epochs)
+    p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    assert ps.main(["--verifier", "--config", str(p)]) == 0
+    texte = capsys.readouterr().out
+    assert "(dossier_epochs)/appel_10s_post_metadata.xlsx" in texte
+    assert lire_config(p).dossier_epochs == epochs

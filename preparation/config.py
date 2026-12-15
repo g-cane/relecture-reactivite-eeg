@@ -45,6 +45,7 @@ class Config:
     n_entrainement: int
     colonne_validite_fantomes: str | None
     lecture: dict
+    dossier_epochs: Path | None = None  # par défaut : <racine_pipeline>/epochs
 
 
 def dans_le_depot(chemin: Path) -> bool:
@@ -130,4 +131,9 @@ def lire_config(chemin: Path | str) -> Config:
         n_entrainement=_entier(d, "n_entrainement", 0),
         colonne_validite_fantomes=colonne_validite,
         lecture=charger_lecture(),
+        dossier_epochs=(
+            _chemin(d, "dossier_epochs", doit_exister=True)
+            if d.get("dossier_epochs") is not None
+            else None
+        ),
     )

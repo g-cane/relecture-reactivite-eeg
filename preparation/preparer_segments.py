@@ -79,17 +79,30 @@ def verifier(chemin_config: Path) -> int:
         if dans_le_depot(chemin):
             print(f"{nom} : ce chemin est dans le dépôt git : refus.", file=sys.stderr)
             return 2
+    dossier_epochs = None
+    if brut.get("dossier_epochs") is not None:
+        dossier_epochs = Path(str(brut["dossier_epochs"]))
+        if not dossier_epochs.is_dir() or dans_le_depot(dossier_epochs):
+            print("dossier_epochs : dossier introuvable ou dans le dépôt.", file=sys.stderr)
+            return 2
 
     manque = False
     lignes.append("1. Fichiers et colonnes")
     for nom, parties in E.FICHIERS.items():
         relatif = "/".join(parties)
-        chemin = E.chemin_table(racine, nom)
+        chemin = E.chemin_table(racine, nom, dossier_epochs)
+        if dossier_epochs is not None and chemin.parent == dossier_epochs:
+            relatif = f"(dossier_epochs)/{parties[-1]}"
         if not chemin.is_file():
             lignes.append(f"  {relatif} : FICHIER MANQUANT")
+            ailleurs = E.chercher_ailleurs(racine, nom)
+            if ailleurs:
+                lignes.append(
+                    "    trouvé ailleurs sous racine_pipeline : " + ", ".join(ailleurs[:5])
+                )
             manque = True
             continue
-        df = E.lire_table(racine, nom)
+        df = E.lire_table(racine, nom, dossier_epochs)
         lignes.append(f"  {relatif} : {len(df)} lignes")
         lignes.append(f"    colonnes : {', '.join(map(str, df.columns))}")
         manquantes = E.colonnes_manquantes(nom, list(map(str, df.columns)))
@@ -102,7 +115,7 @@ def verifier(chemin_config: Path) -> int:
         _sortie(lignes)
         return 1
 
-    tables = E.lire_tables(racine, brut.get("colonne_validite_fantomes"))
+    tables = E.lire_tables(racine, brut.get("colonne_validite_fantomes"), dossier_epochs)
     lignes += ["", "2. Effectifs"]
     inclus = tables.eeg_inclus
     lignes.append(
@@ -367,7 +380,9 @@ def preparer(config: Config, dossier_engagements: Path, forcer: bool = False) ->
             "seulement si aucun paquet n'a été distribué)."
         )
     graine, sel = lire_ou_creer_graine(secret)
-    tables = E.lire_tables(config.racine_pipeline, config.colonne_validite_fantomes)
+    tables = E.lire_tables(
+        config.racine_pipeline, config.colonne_validite_fantomes, config.dossier_epochs
+    )
     cands = E.construire_candidats(tables, config.dossier_edf)
     eligibles = cands.eligibles
     tirage = tirer(eligibles, config, graine)
