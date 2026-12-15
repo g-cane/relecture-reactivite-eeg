@@ -219,118 +219,27 @@ def verifier(chemin_config: Path) -> int:
         lignes.append(f"    ECG : {info.ecg or 'aucune'}")
 
     lignes += ["", "4. Éligibilité (fenêtre ± 45 s, 8 électrodes)"]
-    cands = E.construire_candidats(tables, dossier_edf, lire_edf=lambda p: infos[E.cle_eeg(p.name)])
+    try:
+        cands = E.construire_candidats(
+            tables, dossier_edf, lire_edf=lambda p: infos[E.cle_eeg(p.name)]
+        )
+    except E.ErreurEntrees as e:
+        lignes.append(f"  ERREUR : {e}  <-- À VÉRIFIER")
+        _sortie(lignes)
+        return 1
     t = cands.table
     for cat in ("appel", "clap", "pince", "fantome"):
         sous = t[t["categorie"] == cat]
         el = sous[sous["eligible"]]
         motifs = sous.loc[~sous["eligible"], "motif_exclusion"].value_counts()
         detail = ", ".join(f"{m} {n}" for m, n in motifs.items()) or "aucune exclusion"
-        part = f"{100 * el['voisin_affiche'].mean():.1f} %" if len(el) else "–"
-        lignes.append(
-            f"  {cat} : {len(el)} éligibles / {len(sous)} ({detail}) ; voisin_affiche : {part}"
+        parts = " ; ".join(
+            f"{v} : {100 * el[v].mean():.1f} %" if len(el) else f"{v} : –"
+            for v in ("voisin_affiche", "annotation_affichee")
         )
-    lignes += ["", "5. Faisabilité de l'appariement des fantômes sur voisin_affiche (indicatif)"]
-    lignes += _faisabilite_fantomes(cands.eligibles, brut)
+        lignes.append(f"  {cat} : {len(el)} éligibles / {len(sous)} ({detail}) ; {parts}")
     _sortie(lignes)
     return 0
-
-
-def _nombre(d: dict, cle: str):
-    v = (d or {}).get(cle)
-    return v if isinstance(v, int | float) and not isinstance(v, bool) else None
-
-
-def _max_sans_recouvrement(fantomes: pd.DataFrame) -> int:
-    """Nombre maximal de fantômes dont les fenêtres affichées sont deux à deux
-    disjointes (ordonnancement d'intervalles, glouton exact, EEG par EEG)."""
-    total = 0
-    for _, g in fantomes.groupby("eeg"):
-        fin_derniere = -np.inf
-        fenetres = zip(g["onset_s"] - 40.0, g["fin_s"] + 40.0, strict=True)
-        for debut, fin in sorted(fenetres, key=lambda x: x[1]):
-            if debut >= fin_derniere:
-                total += 1
-                fin_derniere = fin
-    return total
-
-
-def _verdict(cible: int, minimum: int, dispo: int) -> str:
-    if cible <= dispo:
-        return "possible"
-    return "limite (échec probable)" if minimum <= dispo else "IMPOSSIBLE"
-
-
-def _pire(verdicts: list[str]) -> str:
-    for v in ("IMPOSSIBLE", "limite (échec probable)"):
-        if v in verdicts:
-            return v
-    return "possible"
-
-
-def _faisabilite_fantomes(el: pd.DataFrame, brut: dict) -> list[str]:
-    """Faisabilité de l'appariement des fantômes sur voisin_affiche (indicatif).
-
-    Un fantôme dont la fenêtre affichée recouvre celle d'une stimulation retenue
-    est exclu : un fantôme « voisin » n'est utilisable que s'il est voisin d'une
-    annotation non retenue. Les fantômes voisins sont partagés entre les deux
-    phases. Bornes optimistes (recouvrements entre fantômes et quotas par EEG
-    non comptés)."""
-    import math
-
-    from preparation.config import charger_lecture
-    from preparation.tirage import Fenetres
-
-    tol = float(charger_lecture()["tolerance_voisin_affiche_points"]) / 100.0
-    fantomes = el[el["categorie"] == "fantome"]
-    p1, p2 = brut.get("phase1") or {}, brut.get("phase2") or {}
-    par = "eeg" if p2.get("n_par_patient") == "eeg" else "pid"  # unité du tirage en phase 2
-    types = [t for t in (p2.get("types") or ["clap", "pince"]) if t in ("clap", "pince")]
-    out, besoins = [], []
-    for phase, retenues, reference, ratio in (
-        (1, ["appel"], ["appel"], _nombre(p1, "ratio_fantomes")),
-        (2, ["appel", *types], types, _nombre(p2, "ratio_fantomes")),
-    ):
-        ref = el[el["categorie"].isin(reference)]
-        occ = Fenetres()
-        for row in el[el["categorie"].isin(retenues)].itertuples():
-            occ.ajouter_ligne(row)
-        compat = fantomes[[not occ.recouvre_ligne(r) for r in fantomes.itertuples()]]
-        voisins = compat["voisin_affiche"].astype(bool)
-        k_v = _max_sans_recouvrement(compat[voisins])
-        k_n = _max_sans_recouvrement(compat[~voisins])
-        p = float(ref["voisin_affiche"].mean()) if len(ref) else 0.0
-        ligne = (
-            f"  phase {phase} : fantômes utilisables {len(compat)} ; sans recouvrement "
-            f"mutuel : voisins {k_v}, non voisins {k_n}"
-        )
-        if ratio is not None:
-            if phase == 1:
-                n_present = len(ref)
-            else:  # un clap et une pince par patient (ou par EEG)
-                n_present = sum(ref.loc[ref["categorie"] == t, par].nunique() for t in types)
-            n_f = int(ratio * n_present + 0.5)
-            besoin = []
-            for part in (p, 1 - p):
-                cible = int(part * n_f + 0.5)
-                besoin.append((cible, max(0, math.ceil((part - tol) * n_f - 1e-9))))
-            besoins.append((besoin, (k_v, k_n)))
-            verdicts = [_verdict(c, m, k) for (c, m), k in zip(besoin, (k_v, k_n), strict=True)]
-            ligne += (
-                f" ; ≈ {n_f} fantômes, dont voisins visés {besoin[0][0]} "
-                f"(min. {besoin[0][1]}) et non voisins visés {besoin[1][0]} "
-                f"(min. {besoin[1][1]}) : " + _pire(verdicts)
-            )
-        out.append(ligne)
-    if len(besoins) == 2:
-        verdicts = []
-        for s in (0, 1):
-            cible = besoins[0][0][s][0] + besoins[1][0][s][0]
-            minimum = besoins[0][0][s][1] + besoins[1][0][s][1]
-            verdicts.append(_verdict(cible, minimum, besoins[0][1][s]))
-        out.append("  deux phases ensemble : " + _pire(verdicts))
-    out.append("  (indicatif : borne optimiste, les quotas par EEG ne sont pas comptés)")
-    return out
 
 
 # --------------------------------------------------------------------------

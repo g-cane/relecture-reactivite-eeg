@@ -175,30 +175,43 @@ def test_infos_edf(base_synthetique, candidats):
 def test_voisins_compares_a_un_calcul_brut(base_synthetique, candidats):
     """voisin_s = distance minimale entre intervalles, à toute autre annotation
     de stimulation (y compris non analysée) du même EEG."""
-    annot = {
-        e["eeg"]: [
+
+    def intervalles(e, garder):
+        return [
             (ev["onset_s"], ev["onset_s"] + ev["duree_s"])
             for ev in e["evenements"]
-            if ev["classe"] in CLASSES_STIMULATION
+            if garder(ev["classe"])
         ]
-        for e in base_synthetique["eeg"]
-    }
+
+    annot = {e["eeg"]: intervalles(e, CLASSES_STIMULATION.__contains__)
+             for e in base_synthetique["eeg"]}  # fmt: skip
+    toutes = {e["eeg"]: intervalles(e, lambda c: c != "ignoree")
+              for e in base_synthetique["eeg"]}  # fmt: skip
     t = candidats.table
-    for eeg, cat, debut, fin, vs, va in zip(
+    n_affichees = 0
+    for eeg, cat, debut, fin, vs, va, aa in zip(
         t["eeg"], t["categorie"], t["onset_s"], t["fin_s"], t["voisin_s"], t["voisin_affiche"],
-        strict=True,
+        t["annotation_affichee"], strict=True,
     ):  # fmt: skip
-        autres = [
-            (a, b)
-            for a, b in annot[eeg]
-            if cat == "fantome" or not (debut - 0.0015 <= a <= fin + 0.0015)
-        ]
+
+        def hors_episode(liste, cat=cat, debut=debut, fin=fin):
+            return [
+                (a, b)
+                for a, b in liste
+                if cat == "fantome" or not (debut - 0.0015 <= a <= fin + 0.0015)
+            ]
+
+        dist = [max(0.0, a - fin, debut - b) for a, b in hors_episode(toutes[eeg])]
+        assert aa == any(d <= 40.0 for d in dist)
+        n_affichees += aa
+        autres = hors_episode(annot[eeg])
         if not autres:
             assert np.isnan(vs) and not va
             continue
         d = min(max(0.0, a - fin, debut - b) for a, b in autres)
         assert vs == pytest.approx(d, abs=2e-3)
         assert va == (d <= 40.0)
+    assert 0 < n_affichees < len(t)
 
 
 def test_voisins_cas_simple():
@@ -213,6 +226,26 @@ def test_voisins_cas_simple():
     v = calculer_voisins(cands, inv)
     assert list(v["voisin_s"]) == [45.0, 48.0, 248.0]
     assert list(v["voisin_affiche"]) == [False, False, False]
+    # annotation_affichee : tout type (« autre » à 300 s est à 95 s du 3e segment).
+    assert list(v["annotation_affichee"]) == [False, False, False]
+
+
+def test_annotation_affichee_tout_type_non_ignore():
+    inv = pd.DataFrame(
+        {"eeg": ["e"] * 4, "onset_s": [100.0, 230.0, 330.0, 420.0],
+         "classe": ["appel", "nan", "autre", "pince"], "duree_s": [5.0, 1.0, 2.0, 1.0],
+         "ignoree": [False, False, False, True]}
+    )  # fmt: skip
+    cands = pd.DataFrame(
+        {"eeg": ["e"] * 4, "categorie": ["appel", "fantome", "fantome", "fantome"],
+         "onset_s": [100.0, 200.0, 360.0, 400.0], "fin_s": [105.0, 205.0, 365.0, 405.0]}
+    )  # fmt: skip
+    v = calculer_voisins(cands, inv)
+    # appel : sa propre annotation est exclue ; la plus proche (sans type) est à 125 s.
+    # fantôme à 200 s : annotation sans type à 25 s ; fantôme à 360 s : « autre » à 28 s ;
+    # fantôme à 400 s : seule la pince ignorée est proche, elle ne compte pas.
+    assert list(v["annotation_affichee"]) == [False, True, True, False]
+    assert list(v["voisin_affiche"]) == [False, False, False, False]
 
 
 def test_colonne_manquante_refusee(base_synthetique, tmp_path):
@@ -246,6 +279,7 @@ def test_annotations_ignorees_jamais_voisines():
     v = calculer_voisins(cands, inv)
     assert list(v["voisin_s"]) == [195.0, 178.0]  # l'appel ignoré et « autre » ne comptent pas
     assert not v["voisin_affiche"].any()
+    assert list(v["annotation_affichee"]) == [False, True]  # « autre » compte ici
 
 
 def test_controles_appariement_nuls(base_synthetique):
@@ -288,6 +322,94 @@ def test_episode_ok_incoherent_detecte(base_synthetique, tmp_path):
     assert controles_appariement(tables)["épisodes avec episode_ok faux"] == 1
     t = construire_candidats(tables, Path(base_synthetique["dossier_edf"])).table
     assert (t["motif_exclusion"] == "incohérence : episode_ok faux").sum() == 1
+
+
+# --------------------------------------------------------------------------
+# Jointures : clé (fichier, EEG, onset_s au millième), une ligne au plus de chaque côté
+
+TABLES_MELANGEES = ("rangs", "episodes", "epochs_appel", "epochs_clap", "epochs_pince",
+                    "epochs_faux")  # fmt: skip
+
+
+@pytest.mark.parametrize("nom", TABLES_MELANGEES)
+def test_jointure_insensible_a_l_ordre_des_lignes(base_synthetique, candidats, tmp_path, nom):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, nom)
+    lire = pd.read_csv if chemin.suffix == ".csv" else pd.read_excel
+    df = lire(chemin).sample(frac=1.0, random_state=7)
+    if chemin.suffix == ".csv":
+        df.to_csv(chemin, index=False)
+    else:
+        df.to_excel(chemin, index=False)
+    t = construire_candidats(lire_tables(racine), Path(base_synthetique["dossier_edf"])).table
+    pd.testing.assert_frame_equal(t, candidats.table)
+    assert (t["fin_s"] >= t["onset_s"]).all()
+
+
+def test_metadonnees_en_double_contradictoires_refusees(base_synthetique, tmp_path):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_faux")
+    m = pd.read_excel(chemin)
+    double = m[m["episode_ok"]].iloc[[0]].copy()
+    double["fin"] = double["fin"] + 1.0
+    double["duree_annot_s"] = double["duree_annot_s"] + 1.0
+    pd.concat([m, double]).to_excel(chemin, index=False)
+    with pytest.raises(ErreurEntrees, match="métadonnées : 2 lignes partagent une même clé"):
+        construire_candidats(lire_tables(racine), Path(base_synthetique["dossier_edf"]))
+
+
+def test_metadonnees_en_double_identiques_acceptees(base_synthetique, candidats, tmp_path):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_clap")
+    m = pd.read_excel(chemin)
+    pd.concat([m, m.iloc[[0, 1]]]).to_excel(chemin, index=False)
+    t = construire_candidats(lire_tables(racine), Path(base_synthetique["dossier_edf"])).table
+    pd.testing.assert_frame_equal(t, candidats.table)
+
+
+def test_rangs_en_double_contradictoires_refuses(base_synthetique, tmp_path):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "rangs")
+    r = pd.read_csv(chemin)
+    double = r[r["feature"] == "I_R"].iloc[[0]].copy()
+    double["q"] = double["q"] + 0.5
+    pd.concat([r, double]).to_csv(chemin, index=False)
+    with pytest.raises(ErreurEntrees, match="rangs \\(feature I_R\\) : 2 lignes"):
+        construire_candidats(lire_tables(racine), Path(base_synthetique["dossier_edf"]))
+
+
+def test_fin_avant_le_debut_refusee(base_synthetique, tmp_path):
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_faux")
+    m = pd.read_excel(chemin)
+    inclus = set(pd.read_csv(chemin_table(racine, "eeg_inclus"))["eeg"])
+    k = m.index[m["episode_ok"] & m["file"].str.removesuffix(".edf").isin(inclus)][:3]
+    m.loc[k, "fin"] = m.loc[k, "onset_s"] - 1.0
+    m.to_excel(chemin, index=False)
+    with pytest.raises(ErreurEntrees, match="fin < onset_s après jointure .* : faux 3"):
+        construire_candidats(lire_tables(racine), Path(base_synthetique["dossier_edf"]))
+
+
+def test_verifier_affiche_l_erreur_de_jointure(base_synthetique, tmp_path, capsys):
+    import yaml
+
+    from preparation import preparer_segments as ps
+
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_pince")
+    m = pd.read_excel(chemin)
+    k = m.index[m["episode_ok"]][:2]
+    m.loc[k, "fin"] = m.loc[k, "onset_s"] - 1.0
+    m.to_excel(chemin, index=False)
+    cfg = yaml.safe_load(Path(base_synthetique["config_local"]).read_text(encoding="utf-8"))
+    cfg["racine_pipeline"] = str(racine)
+    p = tmp_path / "config_local.yaml"
+    p.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    code = ps.main(["--verifier", "--config", str(p)])
+    texte = capsys.readouterr().out
+    assert code == 1
+    assert "4. Éligibilité" in texte
+    assert "ERREUR : fin < onset_s après jointure aux métadonnées : pince 2" in texte
 
 
 # --------------------------------------------------------------------------

@@ -191,7 +191,7 @@ def ecrire_rapport(
     else:
         p.append(_md(pd.crosstab(excl["motif_exclusion"], excl["categorie"]), index=True) + "\n")
 
-    p.append("## 5. Stimulations voisines\n")
+    p.append("## 5. Stimulations et annotations voisines\n")
     lignes = []
     for phase, vrais in ((1, ["appel"]), (2, ["clap", "pince"])):
         u = uniques[uniques["phase"] == phase]
@@ -206,6 +206,9 @@ def ecrire_rapport(
                     "groupe": nom,
                     "n": len(v),
                     "voisin_affiche (%)": 100 * v["voisin_affiche"].mean() if len(v) else np.nan,
+                    "annotation_affichee (%)": (
+                        100 * v["annotation_affichee"].mean() if len(v) else np.nan
+                    ),
                     "voisin_s médiane (s)": v["voisin_s"].median(),
                     "voisin_s Q1 (s)": v["voisin_s"].quantile(0.25),
                     "voisin_s Q3 (s)": v["voisin_s"].quantile(0.75),

@@ -81,10 +81,6 @@ secret indiqué par `config_local.yaml` (hors du dépôt).
    .venv/bin/python preparation/preparer_segments.py --verifier
    ```
 
-   La section 5 indique si l'appariement des fantômes sur `voisin_affiche` est
-   réalisable avec les paramètres de `config_local.yaml` (« possible »,
-   « limite » ou « IMPOSSIBLE »).
-
 2. Tirer, extraire et contrôler :
 
    ```bash

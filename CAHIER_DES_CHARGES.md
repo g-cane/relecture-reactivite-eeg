@@ -105,10 +105,10 @@ Colonnes **attendues**, à confirmer par `preparer_segments.py --verifier` :
 | `riemann\reactivite_P_rangs_appels_toutes.csv` | Stimulations **analysées** des trois types. Colonnes `eeg, pid, appel, onset_s, feature, q, type`. Une stimulation = un couple distinct (`eeg`, `onset_s`), avec `type` ∈ {`appel`, `clap`, `pince`}. Le score de stratification est `q` de la ligne `feature == "I_R"`, qui va **seulement** dans la clé. Les effectifs attendus sont affichés par `--verifier`. |
 | `riemann\reactivite_P_episodes_toutes.csv` | Épisodes et fantômes **analysés**. Colonnes `evenement, eeg, pid, episode, onset_s, type, dt_prec_stim_s, type_prec_stim`. Les fantômes sont les lignes où `evenement == "faux"`. Un épisode (vrai ou fantôme) est retenu par le pipeline s'il figure dans cette table. |
 | `epochs\{appel,clap,pince,faux}_10s_metadata.xlsx` | Un fichier par type, sans suffixe `_post`. Colonnes `file, onset_s, fin, duree_annot_s, episode_ok, n_ok_pre, n_ok_post, fs_orig`, plus `dt_prec_s, dt_suiv_s` pour `faux`. `file` est de la forme `RC###.edf`. La fin de l'épisode est `fin`, utilisée directement. Pour un épisode présent dans `reactivite_P_episodes_toutes.csv`, `episode_ok` doit être vrai ; toute incohérence est signalée et l'épisode est écarté. `fs_orig` vaut 256 Hz. Les fantômes ont déjà une durée tirée parmi celles des épisodes réels du même fichier. |
-| `riemann\inventaire_annotations.csv` | Toutes les annotations. Colonnes utiles `file, onset_s, duration_s, type, ignoree`. Sert à trouver les stimulations voisines : seules comptent les annotations dont `type` ∈ {`appel`, `clap`, `pince`, `mixte`} et dont `ignoree` est faux. Les annotations ignorées (traces de relecture « Viewed ») et les autres événements (soins, aspiration…) ne comptent jamais. |
+| `riemann\inventaire_annotations.csv` | Toutes les annotations. Colonnes utiles `file, onset_s, duration_s, type, ignoree`. Sert à trouver les stimulations voisines : seules comptent les annotations dont `type` ∈ {`appel`, `clap`, `pince`, `mixte`} et dont `ignoree` est faux. Les annotations ignorées (traces de relecture « Viewed ») ne comptent jamais ; les autres événements (soins, aspiration…) ne comptent que pour `annotation_affichee` (§ 4.1). |
 | `riemann\reactivite_P_eeg_toutes.csv` | EEG inclus (`eeg`, `pid`). |
 
-L'appariement se fait sur l'EEG et sur `onset_s` arrondi au millième. Pour `file`, on retire l'extension `.edf` avant de comparer à `eeg`. Les métadonnées d'un épisode sont cherchées dans le fichier de son type (`faux` pour un fantôme). `--verifier` affiche le nombre de lignes des tables `riemann` qui ne trouvent pas de métadonnées, et le nombre d'incohérences ; 0 est attendu partout. Les fichiers `epochs` peuvent être placés ailleurs grâce à la clé facultative `dossier_epochs` de `config_local.yaml`.
+L'appariement se fait sur l'EEG et sur `onset_s` arrondi au millième. Pour `file`, on retire l'extension `.edf` avant de comparer à `eeg`. Les métadonnées d'un épisode sont cherchées dans le fichier de son type (`faux` pour un fantôme). Chaque jointure se fait par clé, une ligne au plus de chaque côté : deux lignes de même clé aux valeurs différentes arrêtent la préparation, et toute ligne jointe doit vérifier `fin` ≥ `onset_s`. `--verifier` affiche le nombre de lignes des tables `riemann` qui ne trouvent pas de métadonnées, et le nombre d'incohérences ; 0 est attendu partout. Les fichiers `epochs` peuvent être placés ailleurs grâce à la clé facultative `dossier_epochs` de `config_local.yaml`.
 
 **Voies EDF** : `Fp1, Fp2, T7, C3, C4, T8, O1, O2`, en référence d'enregistrement, plus une voie ECG si elle existe (nom contenant `ECG` ou `EKG`). À l'affichage, T7 s'appelle **T3** et T8 s'appelle **T4**.
 
@@ -125,7 +125,8 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 - Les 8 électrodes sont présentes.
 - On calcule, pour la clé seulement :
   - `voisin_s` : la distance à la plus proche **autre** annotation de stimulation (appel, clap, pince ou mixte, non ignorée), hors de l'épisode lui-même ;
-  - `voisin_affiche` : vrai si une autre stimulation tombe dans [début − 40 s ; fin + 40 s].
+  - `voisin_affiche` : vrai si une autre stimulation tombe dans [début − 40 s ; fin + 40 s] ;
+  - `annotation_affichee` : vrai si une annotation non ignorée, de n'importe quel type, tombe dans [début − 40 s ; fin + 40 s], hors de l'épisode lui-même.
 
 ### 4.2 Phase 1 : appels (critère principal)
 
@@ -133,7 +134,7 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 - **Fantômes** : N_F1 = arrondi(`ratio_fantomes` × n_appels).
   - Ils sont **répartis par EEG** en proportion du nombre d'appels retenus. Un arrondi aléatoire systématique permet d'atteindre N_F1 exactement.
   - Ils sont tirés parmi les fantômes éligibles de l'EEG dont la fenêtre affichée **ne recouvre** celle d'aucun segment retenu. À défaut, on prend un autre EEG du même patient ; sinon, n'importe quel EEG, et on le consigne.
-  - **Appariement sur `voisin_affiche`** : la part de fantômes qui ont une autre stimulation dans leur fenêtre doit rester à 5 points au plus de celle des appels. Le tirage est stratifié sur cette variable.
+  - Pas d'appariement des fantômes sur voisin_affiche. Les variables voisin_s, voisin_affiche et annotation_affichee sont calculées pour chaque segment et rangées dans la clé seulement.
 - **Doublons** : une part `part_doublons` des segments uniques de la phase. Ils sont tirés de façon stratifiée (appels et fantômes) parmi les segments placés dans la première moitié des blocs.
 
 ### 4.3 Phase 2 : claps et pinces (exploratoire)
@@ -141,7 +142,7 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 - **Claps** : pour chaque patient qui a au moins un clap éligible, on tire un de ses EEG au hasard, puis un clap au hasard dans cet EEG. On préfère un clap dont la fenêtre ne recouvre pas celle d'un segment de la phase 1.
 - **Pinces** : même règle.
 - **Paramètre** `n_par_patient_phase2` : `1` par défaut, ou `"eeg"` pour un par EEG.
-- **Fantômes** : N_F2 = arrondi(`ratio_fantomes` × (n_claps + n_pinces)). Mêmes règles qu'en phase 1, appariement compris, sans recouvrement avec les segments des deux phases, et distincts de ceux de la phase 1.
+- **Fantômes** : N_F2 = arrondi(`ratio_fantomes` × (n_claps + n_pinces)). Mêmes règles qu'en phase 1, sans recouvrement avec les segments des deux phases, et distincts de ceux de la phase 1.
 - **Doublons** : une part `part_doublons`. Une fraction `1 − part_ancres_phase1` vient de la phase 2 ; le reste est fait de segments de la phase 1 : ce sont les **ancres**, qui mesurent la dérive du jugement d'une phase à l'autre.
 
 ### 4.4 Blocs et ordre de lecture
@@ -184,7 +185,7 @@ Ce dossier n'est ni distribué, ni versionné, ni placé dans un cloud. Une copi
 
 | Fichier | Contenu |
 |---|---|
-| `cle_segments.csv` | **La table de correspondance du tirage**, une ligne par présentation. Colonnes : `presentation_id, store_id, phase, bloc, rang_L1, rang_L2, categorie (appel/clap/pince/fantome/entrainement), doublon_de, ancre_phase1, eeg, pid, onset_s, fin_s, q_IR, tertile_q, voisin_s, voisin_affiche, recouvrement`. |
+| `cle_segments.csv` | **La table de correspondance du tirage**, une ligne par présentation. Colonnes : `presentation_id, store_id, phase, bloc, rang_L1, rang_L2, categorie (appel/clap/pince/fantome/entrainement), doublon_de, ancre_phase1, eeg, pid, onset_s, fin_s, q_IR, tertile_q, voisin_s, voisin_affiche, annotation_affichee, recouvrement`. |
 | `graine.txt` | La graine du tirage. |
 | `mots_de_passe.txt` | Un mot de passe par paquet : 6 mots tirés d'une liste française, ou 20 caractères aléatoires. |
 | `cache_signaux_phaseX.h5` | Les signaux extraits, en clair. Ils servent au paquet de consensus et à la vérification. |
@@ -198,7 +199,7 @@ Ce dossier n'est ni distribué, ni versionné, ni placé dans un cloud. Une copi
 Il contient :
 - les effectifs par phase, catégorie, EEG et patient ;
 - les exclusions et leur motif (bords de l'enregistrement, voies manquantes) ;
-- la distribution de `voisin_s` et la part de `voisin_affiche`, vrais segments contre fantômes ;
+- la distribution de `voisin_s` et les parts de `voisin_affiche` et d'`annotation_affichee`, vrais segments contre fantômes ;
 - les durées de stimulation par catégorie ;
 - la composition de chaque bloc ;
 - l'écart entre les deux présentations de chaque doublon ;
@@ -213,7 +214,6 @@ Il contient :
 - Les effectifs sont conformes ; aucun `store_id` n'est présenté deux fois.
 - Les doublons sont à au moins 3 blocs d'écart, et les segments d'un même EEG à au moins 5 positions.
 - Chaque bloc contient la proportion cible de fantômes, à un segment près.
-- L'écart de `voisin_affiche` entre vrais segments et fantômes ne dépasse pas 5 points.
 - Le déchiffrement d'essai de chaque paquet redonne les signaux du cache, à la quantification près.
 
 ## 5. Format du paquet chiffré (`.relec`)
@@ -482,7 +482,6 @@ Tenus **hors du dépôt**, dans le protocole daté, jusqu'à la levée d'aveugle
 ```yaml
 ecart_min_doublon_blocs: 3
 ecart_min_meme_eeg_positions: 5
-tolerance_voisin_affiche_points: 5
 fenetre_affichee_s: [-40, 40]      # après = à partir de la fin de la stimulation ; jugement sur toute la fenêtre
 marge_filtre_s: 5
 fs_cible_Hz: 256

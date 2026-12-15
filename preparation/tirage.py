@@ -77,15 +77,13 @@ class Fenetres:
 
 
 # --------------------------------------------------------------------------
-# Fantômes appariés (§ 4.2)
+# Fantômes (§ 4.2)
 
 
 @dataclass
 class TirageFantomes:
     indices: list[int]  # indices dans la table des candidats
     origine: dict[int, str]  # meme_eeg, meme_patient, autre_eeg
-    part_voisin_reference: float
-    part_voisin_fantomes: float
 
 
 def tirer_fantomes(
@@ -95,49 +93,29 @@ def tirer_fantomes(
     occupees: Fenetres,
     exclus: set[int],
     rng: np.random.Generator,
-    tolerance_points: float,
     essais: int = 50,
     reserves: set[int] | None = None,
 ) -> TirageFantomes:
     """Tire ``n_fantomes`` fantômes répartis par EEG au prorata de ``reference``,
-    stratifiés sur ``voisin_affiche``, sans recouvrement des fenêtres occupées.
+    sans recouvrement des fenêtres occupées.
 
     ``reserves`` : fantômes à ne prendre qu'en dernier recours (utiles à une phase
-    ultérieure) ; la stratification sur ``voisin_affiche`` n'en dépend pas."""
+    ultérieure)."""
     pool = candidats[(candidats["categorie"] == "fantome") & ~candidats.index.isin(exclus)]
     if n_fantomes == 0:
-        return TirageFantomes([], {}, float(reference["voisin_affiche"].mean()), 0.0)
+        return TirageFantomes([], {})
     if n_fantomes > len(pool):
         raise ErreurTirage(
             f"pas assez de fantômes éligibles ({n_fantomes} demandés, {len(pool)} disponibles)"
         )
-    p = float(reference["voisin_affiche"].mean())
     poids = reference.groupby("eeg").size()
     pid_de = dict(zip(candidats["eeg"], candidats["pid"], strict=False))
     ctx = _ContexteFantomes(pool, reserves or set(), pid_de)
-    meilleur = None
     for _ in range(essais):
-        res = _un_tirage_fantomes(ctx, poids, n_fantomes, p, occupees.copie(), rng)
-        if res is None:
-            continue
-        part = float(np.mean([ctx.voisin[i] for i in res[0]]))
-        ecart = abs(part - p) * 100
-        if meilleur is None or ecart < meilleur[2]:
-            meilleur = (res, part, ecart)
-        if ecart <= tolerance_points:
-            break
-    if meilleur is None:
-        raise ErreurTirage(
-            f"pas assez de fantômes éligibles sans recouvrement ({n_fantomes} demandés)"
-        )
-    (indices, origine), part, ecart = meilleur
-    if ecart > tolerance_points:
-        raise ErreurTirage(
-            "appariement sur voisin_affiche impossible : "
-            f"{100 * part:.1f} % chez les fantômes contre {100 * p:.1f} % "
-            f"(tolérance {tolerance_points} points)"
-        )
-    return TirageFantomes(indices, origine, p, part)
+        res = _un_tirage_fantomes(ctx, poids, n_fantomes, occupees.copie(), rng)
+        if res is not None:
+            return TirageFantomes(*res)
+    raise ErreurTirage(f"pas assez de fantômes éligibles sans recouvrement ({n_fantomes} demandés)")
 
 
 class _ContexteFantomes:
@@ -151,74 +129,60 @@ class _ContexteFantomes:
             for i, e, o, f in zip(pool.index, pool["eeg"], pool["onset_s"], pool["fin_s"],
                                   strict=True)
         }  # fmt: skip
-        self.voisin = {
-            int(i): bool(v) for i, v in zip(pool.index, pool["voisin_affiche"], strict=True)
-        }
         self.par_eeg: dict[str, list[int]] = {}
         for i, e in zip(pool.index, pool["eeg"], strict=True):
             self.par_eeg.setdefault(e, []).append(int(i))
-        # Fantômes rares (réservés, voisins) : on évite de bloquer leurs fenêtres.
-        fen_reserves, fen_voisins = Fenetres(), Fenetres()
+        # Fenêtres des fantômes réservés : on évite de les bloquer.
+        fen_reserves = Fenetres()
         for i in self.reserves:
             fen_reserves.ajouter_ligne(self.ligne[i])
-        for i, v in self.voisin.items():
-            if v:
-                fen_voisins.ajouter_ligne(self.ligne[i])
         self.gene_reserve = {i: fen_reserves.recouvre_ligne(lg) for i, lg in self.ligne.items()}
-        self.gene_voisin = {i: fen_voisins.recouvre_ligne(lg) for i, lg in self.ligne.items()}
         self.eegs = sorted(self.par_eeg)
 
 
-def _un_tirage_fantomes(ctx: _ContexteFantomes, poids, n_fantomes, p, occupees, rng):
+def _un_tirage_fantomes(ctx: _ContexteFantomes, poids, n_fantomes, occupees, rng):
     eegs = list(poids.index)
     rng.shuffle(eegs)
     attendus = np.array([poids[e] for e in eegs], dtype=float)
     quotas = arrondi_systematique(attendus * n_fantomes / attendus.sum(), rng)
-    quotas_v = arrondi_systematique(quotas * p, rng)  # dont avec voisin_affiche
     choisis: list[int] = []
     origine: dict[int, str] = {}
-    deficits: list[tuple[str, bool]] = []
+    deficits: list[str] = []
 
-    def prendre(eeg: str, voisin: bool | None, avec_reserve: bool) -> int | None:
+    def prendre(eeg: str, avec_reserve: bool) -> int | None:
         ok = [
             i
             for i in ctx.par_eeg.get(eeg, ())
             if i not in origine
             and (avec_reserve or i not in ctx.reserves)
-            and (voisin is None or ctx.voisin[i] == voisin)
             and not occupees.recouvre_ligne(ctx.ligne[i])
         ]
         if not ok:
             return None
         hors_reserve = [i for i in ok if i not in ctx.reserves]
         sans_gene = [i for i in hors_reserve if not ctx.gene_reserve[i]]
-        if voisin is False:
-            sans_gene = [i for i in sans_gene if not ctx.gene_voisin[i]]
         i = int(rng.choice(sans_gene or hors_reserve or ok))
         occupees.ajouter_ligne(ctx.ligne[i])
         return i
 
-    for eeg, q, qv in zip(eegs, quotas, quotas_v, strict=True):
-        demandes = [True] * int(qv) + [False] * int(q - qv)
-        rng.shuffle(demandes)
-        for v in demandes:
-            i = prendre(eeg, v, avec_reserve=False)
+    for eeg, q in zip(eegs, quotas, strict=True):
+        for _ in range(int(q)):
+            i = prendre(eeg, avec_reserve=False)
             if i is None:
-                deficits.append((eeg, v))
+                deficits.append(eeg)
             else:
                 choisis.append(i)
                 origine[i] = "meme_eeg"
 
-    # Déficits : la strate voisin_affiche d'abord (c'est elle qui est appariée),
-    # puis la proximité (même EEG, même patient, autre EEG), la réserve en dernier.
-    for eeg, v in deficits:
+    # Déficits : même EEG, même patient, puis autre EEG ; la réserve en dernier.
+    for eeg in deficits:
         pid = ctx.pid_de.get(eeg)
         meme_patient = [e for e in ctx.eegs if e != eeg and ctx.pid_de.get(e) == pid]
         autres = [e for e in ctx.eegs if e != eeg and ctx.pid_de.get(e) != pid]
         rng.shuffle(meme_patient)
         rng.shuffle(autres)
         groupes = (([eeg], "meme_eeg"), (meme_patient, "meme_patient"), (autres, "autre_eeg"))
-        trouve = _premier(prendre, groupes, v)
+        trouve = _premier(prendre, groupes)
         if trouve is None:
             return None
         choisis.append(trouve[0])
@@ -226,14 +190,13 @@ def _un_tirage_fantomes(ctx: _ContexteFantomes, poids, n_fantomes, p, occupees, 
     return choisis, origine
 
 
-def _premier(prendre, groupes, v: bool):
-    for strate in (v, None):
-        for avec_reserve in (False, True):
-            for groupe, nom in groupes:
-                for e in groupe:
-                    i = prendre(e, strate, avec_reserve)
-                    if i is not None:
-                        return i, nom
+def _premier(prendre, groupes):
+    for avec_reserve in (False, True):
+        for groupe, nom in groupes:
+            for e in groupe:
+                i = prendre(e, avec_reserve)
+                if i is not None:
+                    return i, nom
     return None
 
 
@@ -600,7 +563,6 @@ STRATES_P2 = ["fantome", "clap", "pince", "ancre"]
 def tirer(candidats: pd.DataFrame, config: Config, graine: int) -> Tirage:
     """Tirage complet des deux phases. ``candidats`` : candidats éligibles."""
     lecture = config.lecture
-    tol = float(lecture["tolerance_voisin_affiche_points"])
     ecart_blocs = int(lecture["ecart_min_doublon_blocs"])
     ecart_pos = int(lecture["ecart_min_meme_eeg_positions"])
     flux = np.random.SeedSequence(graine).spawn(8)
@@ -611,7 +573,7 @@ def tirer(candidats: pd.DataFrame, config: Config, graine: int) -> Tirage:
     journal: list[str] = []
     stats: dict = {}
 
-    # ---- Phase 1 : tous les appels éligibles + fantômes appariés
+    # ---- Phase 1 : tous les appels éligibles + fantômes
     appels = c[c["categorie"] == "appel"]
     if appels.empty:
         raise ErreurTirage("aucun appel éligible")
@@ -629,14 +591,12 @@ def tirer(candidats: pd.DataFrame, config: Config, graine: int) -> Tirage:
         for i, row in zip(c.index, c.itertuples(), strict=True)
         if row.categorie == "fantome" and not occ_p2.recouvre_ligne(row)
     }
-    f1 = tirer_fantomes(c, appels, n_f1, occupees, set(), rng_p1, tol, reserves=reserves)
+    f1 = tirer_fantomes(c, appels, n_f1, occupees, set(), rng_p1, reserves=reserves)
     for i in f1.indices:
         occupees.ajouter_ligne(c.loc[i].pipe(_ligne))
     stats["phase1"] = {
         "n_appels": len(appels),
         "n_fantomes": len(f1.indices),
-        "voisin_affiche_appels": f1.part_voisin_reference,
-        "voisin_affiche_fantomes": f1.part_voisin_fantomes,
     }
     tert = tertiles(appels["q_IR"], rng_p1)
     if (tert == 0).any():
@@ -651,7 +611,7 @@ def tirer(candidats: pd.DataFrame, config: Config, graine: int) -> Tirage:
     p1_segs = [nouveau_segment(i, 1, f"appel_T{tert[i]}") for i in appels.index]
     p1_segs += [nouveau_segment(i, 1, "fantome", origine_fantome=f1.origine[i]) for i in f1.indices]
 
-    # ---- Phase 2 : claps et pinces, puis fantômes appariés
+    # ---- Phase 2 : claps et pinces, puis fantômes
     p2_stims: list[int] = []
     occ2 = occupees.copie()
     recouvre_p1: dict[int, bool] = {}
@@ -677,14 +637,12 @@ def tirer(candidats: pd.DataFrame, config: Config, graine: int) -> Tirage:
             p2_stims.append(i)
     ref2 = c.loc[p2_stims]
     n_f2 = arrondi(config.phase2.ratio_fantomes * len(p2_stims)) if p2_stims else 0
-    f2 = tirer_fantomes(c, ref2, n_f2, occ2, set(f1.indices), rng_p2, tol)
+    f2 = tirer_fantomes(c, ref2, n_f2, occ2, set(f1.indices), rng_p2)
     for i in f2.indices:
         occ2.ajouter_ligne(c.loc[i].pipe(_ligne))
     stats["phase2"] = {
         **{f"n_{t}": int((c.loc[p2_stims, "categorie"] == t).sum()) for t in ("clap", "pince")},
         "n_fantomes": len(f2.indices),
-        "voisin_affiche_stimulations": f2.part_voisin_reference,
-        "voisin_affiche_fantomes": f2.part_voisin_fantomes,
     }
     p2_segs = [nouveau_segment(i, 2, c.loc[i, "categorie"]) for i in p2_stims]
     p2_segs += [nouveau_segment(i, 2, "fantome", origine_fantome=f2.origine[i]) for i in f2.indices]
@@ -870,6 +828,7 @@ def tirer(candidats: pd.DataFrame, config: Config, graine: int) -> Tirage:
                 "tertile_q": int(s["strate"][-1]) if s["strate"].startswith("appel_T") else 0,
                 "voisin_s": row["voisin_s"],
                 "voisin_affiche": bool(row["voisin_affiche"]),
+                "annotation_affichee": bool(row["annotation_affichee"]),
                 "recouvrement": False,
                 "origine_fantome": s.get("origine_fantome", ""),
                 "type_entrainement": s.get("type_entrainement", ""),
@@ -1028,17 +987,6 @@ def controler(t: Tirage, config: Config, candidats: pd.DataFrame) -> list[str]:
                 n_b = (t == k).groupby(sous["bloc"]).sum()
                 if ((n_b - part * tailles).abs() > 1.0 + 1e-9).any():
                     erreurs.append(f"phase 1 : tertile {k} mal réparti entre les blocs")
-
-    # Appariement sur voisin_affiche
-    tol = lecture["tolerance_voisin_affiche_points"]
-    for phase, ref in ((1, ["appel"]), (2, ["clap", "pince"])):
-        u = uniques[uniques["phase"] == phase]
-        vrais = u[u["categorie"].isin(ref)]
-        faux = u[u["categorie"] == "fantome"]
-        if len(vrais) and len(faux):
-            ecart_pts = 100 * abs(vrais["voisin_affiche"].mean() - faux["voisin_affiche"].mean())
-            if ecart_pts > tol + 1e-9:
-                erreurs.append(f"phase {phase} : écart de voisin_affiche de {ecart_pts:.1f} points")
 
     # Fantômes : sans recouvrement des segments retenus avant eux (phase 1 :
     # segments de phase 1 ; phase 2 : segments des deux phases).

@@ -155,16 +155,16 @@ def test_ordonner_respecte_l_ecart():
             dernier[eegs[i]] = k
 
 
-def test_tirer_fantomes_tolerance(candidats):
-    """Fantômes demandés : la part de voisin_affiche suit celle de la référence."""
+def test_tirer_fantomes(candidats):
+    """Fantômes demandés : nombre exact, sans recouvrement des fenêtres occupées."""
     appels = candidats[candidats["categorie"] == "appel"]
     occ = Fenetres()
     for row in appels.itertuples():
         occ.ajouter_ligne(row)
     rng = np.random.default_rng(5)
-    res = tirer_fantomes(candidats, appels, 100, occ, set(), rng, 5.0)
+    res = tirer_fantomes(candidats, appels, 100, occ, set(), rng)
     assert len(res.indices) == 100
-    assert abs(res.part_voisin_fantomes - res.part_voisin_reference) * 100 <= 5.0
+    assert len(set(res.indices)) == 100
     choisis = candidats.loc[res.indices]
     assert (choisis["categorie"] == "fantome").all()
     for row in choisis.itertuples():
@@ -174,7 +174,7 @@ def test_tirer_fantomes_tolerance(candidats):
 def test_tirer_fantomes_trop_nombreux(candidats):
     appels = candidats[candidats["categorie"] == "appel"]
     with pytest.raises(ErreurTirage, match="pas assez"):
-        tirer_fantomes(candidats, appels, 100000, Fenetres(), set(), np.random.default_rng(0), 5)
+        tirer_fantomes(candidats, appels, 100000, Fenetres(), set(), np.random.default_rng(0))
 
 
 # --------------------------------------------------------------------------
@@ -188,20 +188,11 @@ def test_tirage_conforme(tirage_ref, candidats):
 
 @pytest.mark.parametrize("graine_cfg", range(6))
 def test_tirage_conforme_configurations_variees(graine_cfg):
-    """Configurations arbitraires sur deux bases de candidats riches en fantômes voisins."""
+    """Configurations arbitraires sur deux bases de candidats."""
     cands = fabriquer_candidats(0) if graine_cfg % 2 else fabriquer_candidats(105, n_patients=45)
     cfg = config_aleatoire(1000 + graine_cfg)
     t = tirer(cands, cfg, graine=int(np.random.default_rng(graine_cfg).integers(2**62)))
     assert controler(t, cfg, cands) == []
-
-
-def test_appariement_impossible_signale():
-    """Trop peu de fantômes voisins compatibles : erreur explicite, pas de tirage dégradé."""
-    cands = fabriquer_candidats(100, n_patients=20)
-    cfg = config_aleatoire(0)
-    cfg = Config(**{**cfg.__dict__, "phase1": ParamsPhase1(1.0, 0.1)})
-    with pytest.raises(ErreurTirage, match="appariement sur voisin_affiche impossible"):
-        tirer(cands, cfg, graine=1)
 
 
 def test_determinisme(candidats, tirage_ref):

@@ -306,21 +306,49 @@ def episodes_analyses(tables: Tables) -> pd.DataFrame:
     inattendus = sorted(set(e["source"]) - {*TYPES_STIM, "faux"})
     if inattendus:
         raise ErreurEntrees(f"type d'épisode inattendu : {len(inattendus)} valeur(s)")
-    ir = tables.rangs[tables.rangs["feature"] == "I_R"].drop_duplicates(["eeg", "onset_ms"])
-    q = dict(zip(zip(ir["eeg"], ir["onset_ms"], strict=True), ir["q"], strict=True))
-    return pd.DataFrame(
+    out = pd.DataFrame(
         {
             "eeg": e["eeg"].to_numpy(),
             "pid": e["pid"].astype(str).to_numpy(),
             "categorie": e["source"].replace({"faux": "fantome"}).to_numpy(),
             "source": e["source"].to_numpy(),
             "onset_ms": e["onset_ms"].to_numpy(),
-            "q_IR": [
-                float(q.get((a, b), np.nan)) if s != "faux" else np.nan
-                for a, b, s in zip(e["eeg"], e["onset_ms"], e["source"], strict=True)
-            ],
         }
     )
+    r = tables.rangs[tables.rangs["feature"] == "I_R"]
+    ir = pd.DataFrame(
+        {"source": r["type"], "eeg": r["eeg"], "onset_ms": r["onset_ms"], "q_IR": r["q"]}
+    )
+    ir = _sans_doublons(ir, "rangs (feature I_R)")
+    out = joindre(out, ir, "rangs (feature I_R)")
+    out.loc[out["source"] == "faux", "q_IR"] = np.nan
+    return out
+
+
+CLE_JOINTURE = ["source", "eeg", "onset_ms"]
+
+
+def _sans_doublons(df: pd.DataFrame, nom: str) -> pd.DataFrame:
+    """Retire les lignes identiques ; refuse deux lignes de même clé qui diffèrent."""
+    df = df.drop_duplicates()
+    n = int(df.duplicated(CLE_JOINTURE, keep=False).sum())
+    if n:
+        raise ErreurEntrees(
+            f"{nom} : {n} lignes partagent une même clé (fichier, EEG, onset_s au millième) "
+            "avec des valeurs différentes"
+        )
+    return df
+
+
+def joindre(gauche: pd.DataFrame, droite: pd.DataFrame, nom: str) -> pd.DataFrame:
+    """Jointure à gauche sur (source, eeg, onset_ms), une ligne au plus de chaque côté."""
+    try:
+        out = gauche.merge(droite, on=CLE_JOINTURE, how="left", validate="one_to_one")
+    except pd.errors.MergeError as e:
+        raise ErreurEntrees(f"{nom} : jointure non bijective sur la clé") from e
+    if len(out) != len(gauche):  # garde-fou : validate l'assure déjà
+        raise ErreurEntrees(f"{nom} : la jointure a changé le nombre de lignes")
+    return out
 
 
 def _cles(df: pd.DataFrame, source: pd.Series) -> pd.Series:
@@ -387,36 +415,42 @@ def _intervalle_distance(a0: float, a1: float, b0: np.ndarray, b1: np.ndarray) -
 
 
 def calculer_voisins(cands: pd.DataFrame, inventaire: pd.DataFrame) -> pd.DataFrame:
-    """``voisin_s`` et ``voisin_affiche`` (§ 4.1), pour la clé seulement."""
-    stims = inventaire[inventaire["classe"].isin(CLASSES_STIMULATION)]
-    if "ignoree" in stims:  # traces de relecture : jamais des stimulations voisines
-        stims = stims[~stims["ignoree"].astype(bool)]
-    par_eeg = {eeg: g for eeg, g in stims.groupby("eeg")}
-    voisin_s, voisin_affiche = [], []
+    """``voisin_s``, ``voisin_affiche`` et ``annotation_affichee`` (§ 4.1), pour la clé
+    seulement.
+
+    Annotations prises en compte : non ignorées ; de type stimulation pour
+    ``voisin_s`` et ``voisin_affiche``, de tout type pour ``annotation_affichee``.
+    Pour un vrai segment, les annotations qui commencent dans l'épisode sont exclues.
+    """
+    annots = inventaire
+    if "ignoree" in annots:
+        annots = annots[~annots["ignoree"].astype(bool)]
+    par_eeg = {
+        eeg: (
+            g["onset_s"].to_numpy(float),
+            g["onset_s"].to_numpy(float) + g["duree_s"].to_numpy(float),
+            g["classe"].isin(CLASSES_STIMULATION).to_numpy(bool),
+        )
+        for eeg, g in annots.groupby("eeg")
+    }
+    vide = (np.empty(0), np.empty(0), np.empty(0, bool))
+    voisin_s, voisin_affiche, annotation_affichee = [], [], []
     for eeg, cat, debut, fin in zip(
         cands["eeg"], cands["categorie"], cands["onset_s"], cands["fin_s"], strict=True
     ):
-        g = par_eeg.get(eeg)
-        if g is None or g.empty:
-            voisin_s.append(np.nan)
-            voisin_affiche.append(False)
-            continue
-        b0 = g["onset_s"].to_numpy(float)
-        b1 = b0 + g["duree_s"].to_numpy(float)
-        if cat != "fantome":
-            # Hors de l'épisode lui-même : annotations qui commencent dans l'épisode.
+        b0, b1, stim = par_eeg.get(eeg, vide)
+        if cat != "fantome" and b0.size:
             garde = ~((b0 >= debut - 0.0015) & (b0 <= fin + 0.0015))
-            b0, b1 = b0[garde], b1[garde]
-        if b0.size == 0:
-            voisin_s.append(np.nan)
-            voisin_affiche.append(False)
-            continue
-        d = _intervalle_distance(debut, fin, b0, b1)
-        voisin_s.append(float(d.min()))
-        voisin_affiche.append(bool((d <= FENETRE_AFFICHEE_S).any()))
+            b0, b1, stim = b0[garde], b1[garde], stim[garde]
+        d = _intervalle_distance(debut, fin, b0, b1) if b0.size else np.empty(0)
+        ds = d[stim]
+        voisin_s.append(float(ds.min()) if ds.size else np.nan)
+        voisin_affiche.append(bool((ds <= FENETRE_AFFICHEE_S).any()))
+        annotation_affichee.append(bool((d <= FENETRE_AFFICHEE_S).any()))
     out = cands.copy()
     out["voisin_s"] = voisin_s
     out["voisin_affiche"] = voisin_affiche
+    out["annotation_affichee"] = annotation_affichee
     return out
 
 
@@ -431,17 +465,27 @@ class Candidats:
         return self.table[self.table["eligible"]].reset_index(drop=True)
 
 
+def verifier_fins(joint: pd.DataFrame) -> None:
+    """Contrôle des lignes jointes : fin ≥ onset_s partout (erreur, et non assert)."""
+    avant = joint["fin_s"] < joint["onset_s"] - 1e-6
+    if avant.any():
+        n = joint.loc[avant, "source"].value_counts().sort_index()
+        raise ErreurEntrees(
+            "fin < onset_s après jointure aux métadonnées : "
+            + ", ".join(f"{k} {v}" for k, v in n.items())
+        )
+
+
 def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_edf) -> Candidats:
     """Épisodes analysés (présents dans les épisodes du pipeline), avec leur éligibilité (§ 4.1)."""
     cands = episodes_analyses(tables)
     cands["onset_s"] = cands["onset_ms"] / 1000.0
-    meta = tables.meta.drop_duplicates(["source", "eeg", "onset_ms"])
-    cands = cands.merge(
-        meta[["source", "eeg", "onset_ms", "fin", "episode_ok", "fs_orig"]],
-        on=["source", "eeg", "onset_ms"],
-        how="left",
+    meta = _sans_doublons(
+        tables.meta[[*CLE_JOINTURE, "fin", "episode_ok", "fs_orig"]], "métadonnées"
     )
+    cands = joindre(cands, meta, "métadonnées")
     cands["fin_s"] = cands["fin"].astype(float)
+    verifier_fins(cands)
     cands["duree_stim_s"] = cands["fin_s"] - cands["onset_s"]
 
     inclus = dict(zip(tables.eeg_inclus["eeg"], tables.eeg_inclus["pid"].astype(str), strict=True))
@@ -473,8 +517,6 @@ def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_e
             motifs.append("métadonnées introuvables")
         elif not bool(ok):
             motifs.append("incohérence : episode_ok faux")
-        elif fin < debut:
-            motifs.append("incohérence : fin avant le début")
         elif info.manquantes:
             motifs.append("voies manquantes")
         elif debut - MARGE_TOTALE_S < 0 or fin + MARGE_TOTALE_S > info.duree_s:

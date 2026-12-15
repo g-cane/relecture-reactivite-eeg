@@ -50,8 +50,7 @@ def _config(base: dict, tmp: Path, graine: int | None = GRAINE_TEST) -> Path:
 
 def _graine_faisable(chemin_config: Path) -> int:
     """Première graine de test (déterministe) dont le tirage est réalisable sur la
-    petite base synthétique : avec quelques fantômes seulement, la part de
-    voisin_affiche varie par pas de 1/N et la tolérance n'est pas toujours atteignable."""
+    petite base synthétique."""
     from preparation.entrees import construire_candidats, lire_tables
 
     cfg = lire_config(chemin_config)
@@ -93,8 +92,26 @@ def test_verifier_sortie_sure(base_synthetique, capsys):
     assert ".edf" not in texte.lower()
     for e in base_synthetique["eeg"]:
         assert e["eeg"] not in texte
-    for attendu in ("1. Fichiers et colonnes", "4. Éligibilité", "5. Faisabilité", "256 Hz"):
+    for attendu in ("1. Fichiers et colonnes", "4. Éligibilité", "annotation_affichee", "256 Hz"):
         assert attendu in texte
+    assert "5. " not in texte
+
+
+def test_verifier_sans_texte_des_annotations(base_synthetique, capsys):
+    """Le texte des annotations (description) n'apparaît jamais dans --verifier."""
+    from preparation.entrees import CLASSES_STIMULATION, chemin_table
+
+    ps.main(["--verifier", "--config", base_synthetique["config_local"]])
+    texte = capsys.readouterr().out
+    inv = pd.read_csv(chemin_table(Path(base_synthetique["racine_pipeline"]), "inventaire"))
+    descriptions = {
+        d
+        for d in inv["description"].dropna().astype(str)
+        if len(d) >= 5 and d.lower() not in CLASSES_STIMULATION
+    }
+    assert descriptions
+    for d in descriptions:
+        assert d not in texte
 
 
 def test_verifier_colonne_manquante(base_synthetique, tmp_path, capsys):
