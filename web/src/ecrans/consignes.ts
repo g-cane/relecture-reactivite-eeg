@@ -1,5 +1,5 @@
-// Consignes de l'annexe A, à lire et à valider (§ 6.1).
-import { CONSIGNES } from "../consignes/consignes";
+// Consignes de l'annexe A (texte validé), à lire et à valider par le lecteur (§ 6.1).
+import { CONSIGNES, TITRE_CONSIGNES, VALIDATION_CONSIGNES } from "../consignes/consignes";
 import { el } from "../dom";
 
 export function listeConsignes(): HTMLElement {
@@ -28,7 +28,8 @@ export function ecranConsignes(surValide: () => void): HTMLElement {
   return el(
     "section",
     { class: "consignes" },
-    el("h1", {}, "Consignes"),
+    el("h1", {}, TITRE_CONSIGNES),
+    el("p", { class: "validation-consignes" }, VALIDATION_CONSIGNES),
     listeConsignes(),
     el("label", { class: "case" }, case_, " J'ai lu et compris ces consignes."),
     bouton,

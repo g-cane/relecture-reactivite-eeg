@@ -491,6 +491,11 @@ kbd {
   gap: 0.8rem;
 }
 
+.consignes .validation-consignes {
+  margin: -0.4rem 0 0;
+  color: #555;
+}
+
 .liste-consignes {
   margin: 0;
   padding-left: 1.2rem;

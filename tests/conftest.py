@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from outils.tirage_de_test import GRAINE_BASE
 from preparation.generer_base_synthetique import generer
-
-GRAINE_BASE = 20261213
 
 
 @pytest.fixture(scope="session")

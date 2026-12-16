@@ -448,7 +448,10 @@ relecture-reactivite-eeg/
   - mode consensus.
 - **Interopérabilité du chiffrement** : un paquet produit par Python se déchiffre dans le navigateur, et un mauvais mot de passe est refusé proprement.
 - **Aucun réseau** : pendant tout le parcours, aucune requête ne sort de l'origine du site (Playwright surveille le réseau).
-- **Aveugle** : un même jeu de données synthétique contient vrais segments, fantômes et doublons. Les tests vérifient que le contenu de chaque paquet et le DOM ne laissent rien deviner (taille, ordre, identifiants, textes).
+- **Aveugle** : des paquets construits par le vrai chemin de préparation, à partir de la base synthétique (`outils/generer_paquet_aveugle.py`), contiennent vrais segments de plusieurs types, fantômes, doublons et ancres. Les tests vérifient que rien ne permet de les distinguer :
+  - côté paquets (`tests/test_aveugle.py`) : tous les blocs chiffrés ont la même taille ; les identifiants ont tous le même format, les blocs sont rangés au hasard et l'index les liste triés ; aucune colonne de la clé secrète n'apparaît dans l'en-tête, l'index ou les métadonnées des segments ;
+  - côté application (`web/tests/navigateur/aveugle.spec.ts`, chaque paquet lu en entier) : le DOM (textes, attributs, classes, `data-*`, titres) est identique d'une présentation à l'autre, à contexte public égal ; le dessin du marqueur et de la bande ne dépend que de la durée de stimulation ; IndexedDB, localStorage, sessionStorage, journal, exports et console ne contiennent aucune clé ni valeur de la clé secrète, et la structure des entrées ne varie pas selon la catégorie.
+  - Le test échoue dès qu'un champ de catégorie ou de type apparaît quelque part ; il a été éprouvé en injectant de telles fuites.
 
 ## 10. Technique
 
@@ -478,12 +481,12 @@ Claude Code s'arrête à la fin de chaque jalon pour faire valider.
 
 ---
 
-## Annexe A : consignes aux relecteurs (affichées dans l'application ; à valider avec eux)
+## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 16/12/2026)
 
 - **Ce que vous voyez.** Chaque segment est centré soit sur une stimulation (appel du prénom, claquement de mains ou stimulation nociceptive), soit sur un **instant sans stimulation**. Vous ne savez ni lequel, ni le type. Ne cherchez pas à le deviner : jugez le tracé.
 - **Réactivité** (terminologie ACNS 2021) : une modification de l'activité **cérébrale** de fond après la stimulation, en fréquence ou en amplitude, y compris une atténuation. Les artefacts seuls (muscle, mouvement, clignement) ne sont **pas** une réactivité : cochez « Artefact ».
 - **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui suivent la stimulation. Les montages longitudinal et transverse sont sur la même page.
-- **Réponses** : *oui*, *non* ou *ininterprétable* (tracé trop artefacté ou de qualité insuffisante pour juger). Si le tracé est interprétable mais que vous hésitez, choisissez la réponse la plus probable *(à valider)*.
+- **Réponses** : *oui*, *non* ou *ininterprétable* (tracé trop artefacté ou de qualité insuffisante pour juger). Si le tracé est interprétable mais que vous hésitez, choisissez la réponse la plus probable.
 - **Types, si oui** (plusieurs possibles) :
   - *accélération du rythme de base* : apparition ou augmentation de rythmes plus rapides, ou diminution des ondes lentes, avec ou sans atténuation d'amplitude ;
   - *ralentissement* : augmentation des ondes lentes δ–θ ou de leur amplitude (réactivité dite paradoxale) ;

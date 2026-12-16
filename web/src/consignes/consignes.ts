@@ -9,6 +9,10 @@ export interface Consigne {
   sousPoints?: string[];
 }
 
+export const TITRE_CONSIGNES = "Consignes aux relecteurs";
+/** Version validée avec les relecteurs (titre de l'annexe A). */
+export const VALIDATION_CONSIGNES = "Texte validé le 16/12/2026.";
+
 export const CONSIGNES: readonly Consigne[] = [
   {
     titre: "Ce que vous voyez.",
@@ -74,11 +78,12 @@ export const CONSIGNES: readonly Consigne[] = [
   },
 ];
 
-/** Texte brut des consignes, une ligne par point. */
+/** Texte brut des consignes : titre, mention de validation, puis une ligne par point. */
 export function texteConsignes(): string {
-  return CONSIGNES.map((c) => [`${c.titre} ${c.texte}`, ...(c.sousPoints ?? []).map((x) => `- ${x}`)].join("\n")).join(
-    "\n",
+  const points = CONSIGNES.map((c) =>
+    [`${c.titre} ${c.texte}`, ...(c.sousPoints ?? []).map((x) => `- ${x}`)].join("\n"),
   );
+  return [TITRE_CONSIGNES, VALIDATION_CONSIGNES, ...points].join("\n");
 }
 
 /** SHA-256 du texte des consignes (consigné quand le lecteur les valide). */

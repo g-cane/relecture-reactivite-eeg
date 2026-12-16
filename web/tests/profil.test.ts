@@ -1,4 +1,5 @@
 // Profil (§ 6.1 et § 6.6) et consignes de l'annexe A.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonique } from "../src/journal/canonique";
@@ -61,7 +62,6 @@ describe("consignes", () => {
     const annexe = cdc.slice(cdc.indexOf("## Annexe A"), cdc.indexOf("## Annexes B et C"));
     const net = (t: string) =>
       t
-        .replace(/\s*\*\(à valider\)\*/g, "")
         .replace(/[*]/g, "")
         .replace(/\s+/g, " ")
         .trim();
@@ -73,5 +73,23 @@ describe("consignes", () => {
     const app = net(texteConsignes());
     for (const p of points) expect(app, p).toContain(p);
     expect(EMPREINTE_CONSIGNES).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("portent la mention du texte validé, sans « à valider »", () => {
+    const cdc = readFileSync(new URL("../../CAHIER_DES_CHARGES.md", import.meta.url), "utf-8");
+    const annexe = cdc.slice(cdc.indexOf("## Annexe A"), cdc.indexOf("## Annexes B et C"));
+    expect(annexe.split("\n")[0]).toBe(
+      "## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 16/12/2026)",
+    );
+    expect(annexe).not.toContain("à valider");
+    const texte = texteConsignes();
+    expect(texte.split("\n").slice(0, 2)).toEqual(["Consignes aux relecteurs", "Texte validé le 16/12/2026."]);
+    expect(texte).not.toContain("à valider");
+  });
+
+  it("empreinte figée : toute modification du texte validé doit être délibérée", () => {
+    const attendue = createHash("sha256").update(texteConsignes(), "utf8").digest("hex");
+    expect(EMPREINTE_CONSIGNES).toBe(attendue);
+    expect(EMPREINTE_CONSIGNES).toBe("b22a3486d69672c54681cd8d4c66d2137ac5134a711359b69a49afc7a3802a9f");
   });
 });

@@ -71,6 +71,10 @@ WebKit) :
 cd web && npx playwright test --project=chromium
 ```
 
+Le test d'aveugle (`aveugle.spec.ts`, et `tests/test_aveugle.py` côté Python)
+construit ses paquets par le vrai chemin de préparation, à partir de la base
+synthétique, dans un dossier temporaire (`outils/generer_paquet_aveugle.py`).
+
 Ces tests tournent sur le site construit (`vite build` puis `vite preview`), tel
 qu'il sera publié, CSP comprise. La construction du site (`vite build`) génère
 aussi `paquet_demo.relec`, synthétique, avec `outils/generer_paquet_demo.py`, dans
