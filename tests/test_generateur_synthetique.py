@@ -266,7 +266,7 @@ def test_fantomes(base_synthetique, dossier_base: Path):
         n_ech = lignes["onset_s"] * e["fs"]
         assert ((n_ech - n_ech.round()).abs() < 1e-3).all()
         assert set(lignes["duree_annot_s"].round(3)) <= durees_reelles | {0.0}
-        # Un fantôme ne recouvre aucune annotation (± 20 s).
+        # Instants des fantômes : règles du pipeline.
         for f in e["fantomes"]:
             for ev in e["evenements"]:
                 assert (

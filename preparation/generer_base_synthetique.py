@@ -210,8 +210,8 @@ def _placer_evenements(rng: np.random.Generator, profil: ProfilEEG, i: int) -> N
                 ev.analyse, ev.reponse = False, None
     profil.evenements = evenements
 
-    # Fantômes du pipeline : instants loin de toute annotation, durée empruntée
-    # à un épisode réel du même fichier.
+    # Fantômes du pipeline : instants tirés selon les règles du pipeline, durée
+    # empruntée à un épisode réel du même fichier.
     durees_reelles = [e.duree_s for e in evenements if e.classe in TYPES_STIM]
     n_vrais = sum(e.analyse for e in evenements)
     fantomes: list[Evenement] = []

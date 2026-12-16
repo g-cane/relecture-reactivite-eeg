@@ -46,7 +46,7 @@ def fabriquer_candidats(
                                    "duree_stim_s": round(duree, 3),
                                    "q_IR": float(rng.uniform()) if typ else np.nan})  # fmt: skip
                 t += duree + float(rng.uniform(20, 240))
-            # Fantômes du pipeline : loin de toute annotation (± 20 s).
+            # Fantômes : instants tirés selon les règles du pipeline.
             occupe = [(a["onset_s"], a["onset_s"] + a["duree_s"]) for a in inventaire
                       if a["eeg"] == eeg]  # fmt: skip
             n_f = 0
