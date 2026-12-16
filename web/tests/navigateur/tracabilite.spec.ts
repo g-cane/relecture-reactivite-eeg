@@ -58,7 +58,9 @@ async function coterNon(page: Page): Promise<void> {
 function journalStocke(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
     const bases = await indexedDB.databases();
-    const nom = bases.map((b) => b.name ?? "").find((n) => n.startsWith("relecture_"));
+    const nom = bases
+      .map((b) => b.name ?? "")
+      .find((n) => n.startsWith("relecture_") && !n.startsWith("relecture_lecteur_"));
     if (!nom) return [];
     const db = await new Promise<IDBDatabase>((ok, ko) => {
       const r = indexedDB.open(nom);
@@ -169,6 +171,8 @@ test("reprise après rechargement, puis import dans un navigateur vierge", async
   await autre.locator(".import summary").click();
   await autre.locator("#fichier-sauvegarde").setInputFiles(chemin);
   await autre.getByRole("button", { name: "Ouvrir" }).click();
+  // Le profil et les consignes suivent la sauvegarde ; la calibration dépend de l'écran.
+  await autre.getByRole("button", { name: "Valider la calibration" }).click();
   await expect(autre.locator(".entete .position")).toHaveText("Phase 1 — bloc 1/2 — segment 2/3");
 
   // Le premier navigateur a continué : sa chaîne n'est plus un préfixe de celle de l'autre.

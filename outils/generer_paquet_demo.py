@@ -6,6 +6,7 @@ ECG. Certains segments montrent une modification du fond après le marqueur. Le
 paquet contient un bloc d'entraînement (bloc 0) et deux blocs courts.
 
 Usage : python outils/generer_paquet_demo.py <dossier> [--mot-de-passe XXXX-XXXX-XXXX-XXXX]
+        [--lecteur CODE] [--version-attendue X.Y.Z]   (variantes pour les tests)
 """
 
 from __future__ import annotations
@@ -135,7 +136,12 @@ def simuler(rng: np.random.Generator, s: Scenario, n: int, i_t0: int) -> np.ndar
     return x
 
 
-def generer(dossier: Path, mot_de_passe: str = MOT_DE_PASSE_DEMO) -> dict:
+def generer(
+    dossier: Path,
+    mot_de_passe: str = MOT_DE_PASSE_DEMO,
+    lecteur: str = LECTEUR_DEMO,
+    version_attendue: str | None = None,
+) -> dict:
     dossier = Path(dossier)
     if dans_le_depot(dossier):
         raise SystemExit("le dossier de sortie doit être hors du dépôt")
@@ -179,9 +185,9 @@ def generer(dossier: Path, mot_de_passe: str = MOT_DE_PASSE_DEMO) -> dict:
     resume = relec.ecrire_paquet(
         dossier / NOM_PAQUET,
         mot_de_passe,
-        lecteur=LECTEUR_DEMO,
+        lecteur=lecteur,
         phase=1,
-        version_app_attendue=str(version["version"]),
+        version_app_attendue=version_attendue or str(version["version"]),
         plan=plan,
         config_lecture=lecture,
         n_total=n_total,
@@ -197,8 +203,15 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Paquet de démonstration synthétique.")
     p.add_argument("dossier", type=Path)
     p.add_argument("--mot-de-passe", default=MOT_DE_PASSE_DEMO)
+    p.add_argument("--lecteur", default=LECTEUR_DEMO)
+    p.add_argument("--version-attendue", default=None)
     args = p.parse_args(argv)
-    generer(args.dossier, relec.normaliser_mot_de_passe(args.mot_de_passe))
+    generer(
+        args.dossier,
+        relec.normaliser_mot_de_passe(args.mot_de_passe),
+        lecteur=args.lecteur,
+        version_attendue=args.version_attendue,
+    )
     return 0
 
 

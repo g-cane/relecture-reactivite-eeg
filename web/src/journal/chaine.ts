@@ -28,7 +28,12 @@ export type TypeEntree =
   | "fin_bloc"
   | "export"
   | "import"
-  | "quitter";
+  | "quitter"
+  | "profil"
+  | "consignes"
+  | "verrouillage"
+  | "deverrouillage"
+  | "deverrouillage_refuse";
 
 export interface Entree {
   n: number;

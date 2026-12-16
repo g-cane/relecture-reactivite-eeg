@@ -255,10 +255,12 @@ Il contient :
   2. on tape le mot de passe, qui n'est jamais stocké ;
   3. l'application déchiffre l'index et contrôle la version : si elle ne correspond pas à `version_app_attendue`, un avertissement s'affiche et l'écart est consigné.
 - **Première utilisation**, une fois par lecteur et par navigateur :
-  - **profil** : code (lu dans le paquet), initiales, spécialité, années de lecture d'EEG, EEG de réanimation lus par mois, DIU d'EEG (oui ou non) ;
+  - **profil** : code (lu dans le paquet), initiales, spécialité, années de lecture d'EEG, EEG de réanimation lus par mois, DIU d'EEG (oui ou non). Pour le code `CONS`, le profil se réduit aux initiales des deux relecteurs (§ 6.6) ;
   - **calibration de l'écran** : on ajuste un rectangle à la largeur d'une carte bancaire (85,60 mm), ce qui donne des pixels CSS par mm. Le zoom du navigateur doit être à 100 %. Si le zoom ou le `devicePixelRatio` change, l'application demande une nouvelle calibration ;
-  - **consignes** (annexe A), à lire et à valider.
-- **Mode démo** : un bouton charge `paquet_demo.relec` (synthétique) depuis le site, pour essayer l'outil sans aucune donnée réelle. Le mot de passe de démonstration est affiché à l'écran, et l'utilisateur le tape.
+  - **consignes** (annexe A), à lire et à valider (case « J'ai lu et compris ces consignes ») ; l'empreinte SHA-256 du texte validé est consignée.
+  - Profil, calibration et empreinte des consignes sont gardés dans une base propre au lecteur (`relecture_lecteur_<code>`, magasin `meta`) : ils ne sont pas redemandés pour un autre paquet du même lecteur dans le même navigateur. Ils sont recopiés dans la base du paquet et consignés dans son journal.
+- **Mode démo** : un bouton charge `paquet_demo.relec` (synthétique) depuis le site, pour essayer l'outil sans aucune donnée réelle. Le mot de passe de démonstration est affiché à l'écran, et l'utilisateur le tape. Ce paquet est généré à chaque construction du site et n'est jamais versionné.
+- **Fenêtre étroite** : sous 1280 px de large, un avertissement non bloquant s'affiche ; chaque passage sous ou au-dessus du seuil est consigné (`fenetre_etroite`, avec la largeur en px).
 
 ### 6.2 Entraînement
 
@@ -315,27 +317,30 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
 ### 6.5 Déroulement
 
 - **Blocs.** À la fin de chaque bloc :
-  1. l'export se télécharge automatiquement (§ 6.7) ;
-  2. un écran rappelle de l'envoyer à Grégoire et conseille une pause ;
+  1. l'export se télécharge automatiquement, dans le geste même de la dernière validation du bloc (§ 6.7) ;
+  2. un écran affiche le nom exact du fichier et l'endroit où le navigateur l'a probablement rangé (dossier Téléchargements), propose « Télécharger à nouveau », rappelle de l'envoyer à Grégoire et conseille une pause ;
   3. le lecteur choisit de continuer ou de quitter.
 - **Reprise** exacte après une fermeture ou un plantage. On recharge le paquet, on retape le mot de passe, et la lecture repart à la présentation en cours.
 - **Pas de retour** sur une ancienne réponse, sauf `Ctrl+Z` sur la dernière.
-- **Verrouillage** après 15 minutes d'inactivité : le signal et la clé dérivée sont effacés de la mémoire, et le mot de passe est redemandé.
+- **Verrouillage** après 15 minutes d'inactivité (`verrouillage_inactivite_min`, annexe D) : le signal et la clé dérivée sont effacés de la mémoire, et le mot de passe est redemandé.
+  - Au déverrouillage, la clé est redérivée à partir du mot de passe et l'index est redéchiffré ; son empreinte SHA-256 doit être celle de l'index ouvert au départ, sinon le paquet est refusé.
+  - Un mauvais mot de passe laisse l'écran verrouillé, sans rien perdre : la page, les pages vues et la cotation en cours sont reprises telles quelles, et le temps actif ne compte pas la période verrouillée.
+  - Entrées consignées : `verrouillage`, `deverrouillage`, `deverrouillage_refuse`.
 
 ### 6.6 Mode consensus
 
 Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
 
-- Code `CONS` ; les deux relecteurs sont ensemble devant le même écran.
+- Code `CONS` ; les deux relecteurs sont ensemble devant le même écran. Le profil enregistre leurs deux initiales (`initiales_l1`, `initiales_l2`), différentes l'une de l'autre, et rien d'autre.
 - Même interface, mêmes questions, même case artefact.
-- **Les réponses individuelles ne s'affichent pas.**
+- **Les réponses individuelles n'apparaissent nulle part** : ni à l'écran, ni dans le paquet `CONS`, ni dans l'export du consensus. L'application n'a aucun champ pour elles.
 - Le temps est enregistré.
 
 ### 6.7 Enregistrement, traçabilité et progression
 
 - **Stockage local** dans IndexedDB, dans une base propre à chaque lecteur et à chaque paquet (`relecture_<code>_<id_paquet>`), avec trois magasins : `journal`, `reponses` et `meta`. Le signal n'y est **jamais** stocké. L'application demande `navigator.storage.persist()` pour que le navigateur n'efface pas la base ; la réponse est consignée. Un paquet ne s'ouvre que dans un seul onglet à la fois.
 - **Ce qui est stocké**
-  - **Profil** et **calibration** (magasin `meta`).
+  - **Profil** et **calibration** (magasin `meta`), recopiés depuis la base du lecteur (§ 6.1).
   - **Réponses**, une par présentation, **toutes en entiers** (aucun nombre à virgule) :
     - identification : `lecteur, phase, bloc, rang, presentation_id, store_id, entrainement` ;
     - réponse et types : `reponse (oui/non/ininterpretable), type_acceleration, type_ralentissement, type_sirpids, type_autre, autre_texte, artefact` ;
@@ -350,18 +355,18 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
     - **Les réponses se reconstruisent à partir du seul journal** : chaque entrée `validation` contient la réponse complète, et chaque `reouverture` (Ctrl+Z) son rang. La réponse en vigueur est la dernière validation du rang, sauf si une réouverture l'a suivie.
 - **Sauvegarde** après chaque validation : la réponse et son entrée de journal s'écrivent dans la même transaction.
 - **Reprise** : à l'ouverture, la chaîne locale est vérifiée et rejouée ; elle doit redonner exactement les réponses stockées.
-- **Export** `export_<code>_phase<x>_bloc<yy>_<AAAAMMJJ-HHMM>.json`, produit automatiquement en fin de bloc et à la demande. Le bloc d'entraînement s'exporte sous `bloc00`.
+- **Export** `export_<code>_phase<x>_bloc<yy>_<AAAAMMJJ-HHMM>.json`, produit automatiquement en fin de bloc et à la demande. Le bloc d'entraînement s'exporte sous `bloc00`. Le téléchargement de fin de bloc part dans le geste de la dernière validation, pour que le navigateur ne le bloque pas.
   - Il est **cumulatif** : `format, version_app, commit_app, exporte_le, id_paquet, lecteur, phase, sha256_paquet, profil, calibration, reponses, n_entrees, empreinte_tete, journal`.
   - Il ne contient **aucune donnée patient** : seulement des identifiants aléatoires et des réponses.
   - Il est envoyé à Grégoire par la messagerie du CHU.
-- **Import d'une sauvegarde** : un export peut être réimporté pour reprendre la lecture sur un autre ordinateur ou dans un autre navigateur. Il est refusé si la chaîne, `n_entrees`, l'empreinte de tête ou le rejeu des réponses ne concordent pas, s'il ne correspond pas au paquet (`id_paquet`, lecteur, `sha256_paquet`), ou si la base locale n'est ni vide ni un préfixe de la chaîne importée.
+- **Import d'une sauvegarde** : un export peut être réimporté pour reprendre la lecture sur un autre ordinateur ou dans un autre navigateur. Le profil le suit ; la calibration, propre à l'écran, est refaite. Il est refusé si la chaîne, `n_entrees`, l'empreinte de tête ou le rejeu des réponses ne concordent pas, s'il ne correspond pas au paquet (`id_paquet`, lecteur, `sha256_paquet`), ou si la base locale n'est ni vide ni un préfixe de la chaîne importée.
 - **Vérification hors de l'application** : `python suivi/chaine.py <export.json> …` applique les mêmes contrôles (chaîne, tête, `n_entrees`, rejeu). `suivi.py` et `lever_aveugle.py` s'appuieront sur ce module.
 - **Progression visible par le lecteur** : blocs terminés, présentations restantes, temps estimé (médiane du temps actif par présentation × présentations restantes).
 - **Progression suivie par Grégoire** : avec `suivi.py`, à partir des exports (§ 7).
 
 ### 6.8 Sécurité dans le navigateur
 
-- **CSP** posée en `<meta>` : `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`.
+- **CSP** posée en `<meta>` : `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. Un test vérifie sa présence et son contenu dans le site construit.
 - Aucune ressource tierce, et aucun service worker qui mettrait des données en cache.
 - La clé dérivée est stockée comme `CryptoKey` non exportable. Les tampons de signal sont mis à zéro quand on change de segment.
 - Aucun `console.log` de données.

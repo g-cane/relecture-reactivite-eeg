@@ -6,6 +6,9 @@ export const MOT_DE_PASSE_DEMO = "ESSA-RELE-CTUR-DEMX";
 export const ORIGINE = "127.0.0.1:5180";
 
 export const paquetDemo = () => join(process.env.RELEC_DEMO_DIR as string, "paquet_demo.relec");
+/** Variantes du paquet démo : code CONS, et version attendue différente. */
+export const paquetConsensus = () => join(process.env.RELEC_DEMO_CONS_DIR as string, "paquet_demo.relec");
+export const paquetAutreVersion = () => join(process.env.RELEC_DEMO_VERSION_DIR as string, "paquet_demo.relec");
 
 /** Collecte les requêtes qui sortent de l'origine du site. */
 export function surveillerReseau(page: Page): string[] {
@@ -22,12 +25,35 @@ export function surveillerReseau(page: Page): string[] {
   return sorties;
 }
 
-/** Ouvre le paquet démo, valide la calibration proposée et attend l'écran de lecture. */
-export async function ouvrirDemo(page: Page, motDePasse = MOT_DE_PASSE_DEMO): Promise<void> {
+/** Première utilisation : profil, calibration proposée, consignes. */
+export async function premiereUtilisation(page: Page, code = "DEMO"): Promise<void> {
+  if (code === "CONS") {
+    await page.locator("#initiales_l1").fill("AB");
+    await page.locator("#initiales_l2").fill("CD");
+  } else {
+    await page.locator("#initiales").fill("ZZ");
+    await page.locator("#specialite").fill("Neurologie");
+    await page.locator("#annees_lecture_eeg").fill("12");
+    await page.locator("#eeg_reanimation_par_mois").fill("40");
+    await page.getByRole("radio", { name: "non" }).check();
+  }
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Valider la calibration" }).click();
+  await page.locator("#consignes-lues").check();
+  await page.getByRole("button", { name: "Commencer la lecture" }).click();
+}
+
+/** Ouvre un paquet démo (fichier choisi), passe la première utilisation et attend l'écran de lecture. */
+export async function ouvrirDemo(
+  page: Page,
+  motDePasse = MOT_DE_PASSE_DEMO,
+  fichier = paquetDemo(),
+  code = "DEMO",
+): Promise<void> {
   await page.goto("/");
-  await page.locator("#fichier-paquet").setInputFiles(paquetDemo());
+  await page.locator("#fichier-paquet").setInputFiles(fichier);
   await page.locator("#mot-de-passe").fill(motDePasse);
   await page.getByRole("button", { name: "Ouvrir" }).click();
-  await page.getByRole("button", { name: "Valider la calibration" }).click();
+  await premiereUtilisation(page, code);
   await expect(page.locator(".zone-trace canvas")).toBeVisible();
 }

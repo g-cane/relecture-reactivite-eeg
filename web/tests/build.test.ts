@@ -59,6 +59,12 @@ describe("build", () => {
     expect(js).toMatch(/["`](?:[0-9a-f]{40}|inconnu)["`]/);
   });
 
+  it("publie le paquet de démonstration, produit au build (jamais dans le dépôt)", () => {
+    const f = join(sortie, "paquet_demo.relec");
+    expect(statSync(f).size).toBeGreaterThan(100_000);
+    expect(readFileSync(f).subarray(0, 6).toString("latin1")).toBe("RELEC1");
+  });
+
   it("ne contient ni page de test ni carte de sources", () => {
     const noms = fichiers(sortie).map((f) => relative(sortie, f));
     expect(noms.some((n) => n.includes("navigateur") || n.endsWith(".map"))).toBe(false);

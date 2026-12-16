@@ -30,9 +30,34 @@ export function blocProgression(p: Progression): HTMLElement {
   );
 }
 
-function boutonExport(surExporter: () => void): HTMLButtonElement {
-  const b = el("button", { type: "button", class: "exporter" }, "Télécharger à nouveau l'export");
-  b.addEventListener("click", surExporter);
+/** Nom du fichier téléchargé et dossier où le navigateur l'a probablement rangé. */
+function blocFichier(nom: string): { racine: HTMLElement; nom: HTMLElement } {
+  const code = el("code", { class: "nom-export" }, nom);
+  const racine = el(
+    "div",
+    { class: "fichier-export" },
+    el("p", {}, "Fichier d'export : ", code),
+    el(
+      "p",
+      { class: "aide" },
+      "Le navigateur l'a probablement rangé dans votre dossier Téléchargements (sauf si vous " +
+        "lui avez indiqué un autre dossier). Envoyez-le à Grégoire par la messagerie du CHU.",
+    ),
+  );
+  return { racine, nom: code };
+}
+
+/** « Télécharger à nouveau » : un nouvel export (cumulatif), dont le nom remplace l'ancien. */
+function boutonExport(
+  surExporter: () => string | null,
+  cible: HTMLElement | null,
+  libelle = "Télécharger à nouveau",
+): HTMLButtonElement {
+  const b = el("button", { type: "button", class: "exporter" }, libelle);
+  b.addEventListener("click", () => {
+    const nom = surExporter();
+    if (nom && cible) cible.textContent = nom;
+  });
   return b;
 }
 
@@ -42,15 +67,18 @@ export function ecranFinBloc(o: {
   nBlocs: number;
   finPlan: boolean;
   progression: Progression;
+  /** Nom du fichier exporté en fin de bloc (null si l'export n'a pas pu partir). */
+  nomExport: string | null;
   surContinuer: () => void;
   surQuitter: () => void;
-  surExporter: () => void;
+  surExporter: () => string | null;
 }): HTMLElement {
   const titre = o.finPlan
     ? "Lecture terminée"
     : o.entrainement
       ? "Entraînement terminé"
       : `Bloc ${o.bloc}/${o.nBlocs} terminé`;
+  const fichier = o.nomExport ? blocFichier(o.nomExport) : null;
   const continuer = el("button", { type: "button", class: "valider" }, "Continuer");
   const quitter = el("button", { type: "button" }, "Quitter");
   continuer.addEventListener("click", () => {
@@ -65,24 +93,20 @@ export function ecranFinBloc(o: {
     "section",
     { class: "fin-bloc" },
     el("h1", {}, titre),
-    el(
-      "p",
-      {},
-      "Le fichier d'export s'est téléchargé. Envoyez-le à Grégoire par la messagerie du CHU.",
-    ),
+    fichier ? fichier.racine : el("p", { class: "message" }, "L'export n'a pas pu partir : utilisez « Télécharger à nouveau »."),
     o.finPlan
       ? el("p", {}, "Merci : toutes les présentations de ce paquet sont cotées.")
       : el("p", {}, "Faites une pause avant le bloc suivant (de préférence pas plus de 3 blocs par jour)."),
     blocProgression(o.progression),
     o.finPlan
-      ? el("div", { class: "actions" }, boutonExport(o.surExporter))
-      : el("div", { class: "actions" }, continuer, quitter, boutonExport(o.surExporter)),
+      ? el("div", { class: "actions" }, boutonExport(o.surExporter, fichier?.nom ?? null))
+      : el("div", { class: "actions" }, continuer, quitter, boutonExport(o.surExporter, fichier?.nom ?? null)),
   );
   queueMicrotask(() => (o.finPlan ? null : continuer.focus()));
   return racine;
 }
 
-export function ecranAuRevoir(o: { progression: Progression; surExporter: () => void }): HTMLElement {
+export function ecranAuRevoir(o: { progression: Progression; surExporter: () => string | null }): HTMLElement {
   return el(
     "section",
     { class: "fin-bloc" },
@@ -94,6 +118,6 @@ export function ecranAuRevoir(o: { progression: Progression; surExporter: () => 
         "paquet et retapez le mot de passe.",
     ),
     blocProgression(o.progression),
-    el("div", { class: "actions" }, boutonExport(o.surExporter)),
+    el("div", { class: "actions" }, boutonExport(o.surExporter, null, "Télécharger l'export")),
   );
 }

@@ -59,6 +59,8 @@ export interface OptionsEcran {
   surReprendre?: () => void;
   /** Boutons ajoutés à droite de l'en-tête (export à la demande). */
   actionsEntete?: HTMLElement[];
+  /** Reprise après un verrouillage : même page, mêmes pages déjà vues. */
+  reprise?: { debutS: number; pagesVues: readonly string[] };
 }
 
 function texteEntete(p: Position): string {
@@ -197,7 +199,8 @@ export class EcranLecture {
       this.#zone,
       (this.#aside = el("aside", { class: "panneau-cotation" }, o.panneau)),
     );
-    this.#debutS = debutCentre(r.pageS, this.#bornes());
+    this.#debutS = o.reprise ? borner(o.reprise.debutS, this.#bornes()) : debutCentre(r.pageS, this.#bornes());
+    for (const v of o.reprise?.pagesVues ?? []) this.#pagesVues.add(v);
     // Redessin au plus une fois par image (le texte de la barre d'outils peut changer sa hauteur).
     this.#observateur = new ResizeObserver(() => {
       if (this.#image !== 0) return;
@@ -230,6 +233,10 @@ export class EcranLecture {
 
   get nPagesVues(): number {
     return this.#pagesVues.size;
+  }
+
+  get pagesVues(): string[] {
+    return [...this.#pagesVues];
   }
 
   #bornes(): Bornes {

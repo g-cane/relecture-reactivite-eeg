@@ -7,8 +7,11 @@ import { ErreurPaquet, ouvrirPaquet, type Paquet } from "../relec/paquet";
 export class ErreurOuverture extends Error {}
 
 export function ecranOuverture(
-  surOuvert: (p: Paquet, fichier: File, sauvegarde: File | null) => Promise<void>,
+  surOuvert: (p: Paquet, fichier: Blob, sauvegarde: File | null) => Promise<void>,
+  surDemo?: () => void,
 ): HTMLElement {
+  const demo = el("button", { type: "button", class: "lien-demo" }, "Essayer avec le paquet de démonstration");
+  if (surDemo) demo.addEventListener("click", surDemo);
   const fichier = el("input", { type: "file", accept: ".relec", id: "fichier-paquet" });
   const mdp = el("input", {
     type: "password",
@@ -54,6 +57,7 @@ export function ecranOuverture(
     ),
     ouvrir,
     message,
+    surDemo ? demo : null,
   );
   formulaire.addEventListener("submit", async (e) => {
     e.preventDefault();

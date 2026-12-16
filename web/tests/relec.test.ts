@@ -166,3 +166,31 @@ describe("refus propres", () => {
     expect(e.code).toBe("mot_de_passe");
   });
 });
+
+describe("verrouillage (§ 6.5)", () => {
+  it("clé oubliée, puis redérivée ; l'index est revérifié ; un mauvais mot de passe ne perd rien", async () => {
+    const p = await ouvrirPaquet(blob, verite.mot_de_passe);
+    const id = verite.plan[0] as { store_id: string };
+    const avant = sha256((await p.lireSegment(id.store_id)).donnees);
+    p.verrouiller();
+    expect(p.verrouille).toBe(true);
+    await rejet(p.lireSegment(id.store_id));
+    const autre = verite.mot_de_passe.startsWith("A") ? "B" : "A";
+    const e = await rejet(p.deverrouiller(autre + verite.mot_de_passe.slice(1)));
+    expect(e.code).toBe("mot_de_passe");
+    expect(p.verrouille).toBe(true);
+    await p.deverrouiller(verite.mot_de_passe.toLowerCase());
+    expect(p.verrouille).toBe(false);
+    expect(sha256((await p.lireSegment(id.store_id)).donnees)).toBe(avant);
+  });
+
+  it("refuse un autre paquet sous le même mot de passe (index différent)", async () => {
+    const p = await ouvrirPaquet(blob, verite.mot_de_passe);
+    // Même fichier, mais l'empreinte d'index attendue ne correspond plus.
+    Object.defineProperty(p, "empreinteIndex", { value: "0".repeat(64) });
+    p.verrouiller();
+    const e = await rejet(p.deverrouiller(verite.mot_de_passe));
+    expect(e.code).toBe("falsifie");
+    expect(p.verrouille).toBe(true);
+  });
+});

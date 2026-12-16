@@ -150,3 +150,64 @@ export async function demanderPersistance(): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Données d'un lecteur dans ce navigateur, communes à tous ses paquets (§ 6.1) :
+ * profil, calibration, consignes validées. Base `relecture_lecteur_<code>`.
+ */
+export interface MetaLecteur {
+  lire(): Promise<Record<string, unknown>>;
+  ecrire(cle: string, valeur: unknown): Promise<void>;
+  fermer(): void;
+}
+
+export function nomBaseLecteur(lecteur: string): string {
+  return `relecture_lecteur_${lecteur}`;
+}
+
+export class MetaLecteurMemoire implements MetaLecteur {
+  donnees: Record<string, unknown> = {};
+  async lire(): Promise<Record<string, unknown>> {
+    return structuredClone(this.donnees);
+  }
+  async ecrire(cle: string, valeur: unknown): Promise<void> {
+    this.donnees[cle] = structuredClone(valeur);
+  }
+  fermer(): void {}
+}
+
+export class MetaLecteurIndexedDB implements MetaLecteur {
+  readonly #db: IDBDatabase;
+
+  private constructor(db: IDBDatabase) {
+    this.#db = db;
+  }
+
+  static async ouvrir(nom: string): Promise<MetaLecteurIndexedDB> {
+    const r = indexedDB.open(nom, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("meta");
+    return new MetaLecteurIndexedDB(await requete(r));
+  }
+
+  async lire(): Promise<Record<string, unknown>> {
+    const t = this.#db.transaction("meta", "readonly");
+    const [cles, valeurs] = await Promise.all([
+      requete(t.objectStore("meta").getAllKeys()),
+      requete(t.objectStore("meta").getAll()),
+    ]);
+    const meta: Record<string, unknown> = {};
+    cles.forEach((k, i) => (meta[String(k)] = valeurs[i]));
+    return meta;
+  }
+
+  async ecrire(cle: string, valeur: unknown): Promise<void> {
+    const t = this.#db.transaction("meta", "readwrite");
+    const fini = fin(t);
+    t.objectStore("meta").put(valeur, cle);
+    await fini;
+  }
+
+  fermer(): void {
+    this.#db.close();
+  }
+}

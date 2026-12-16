@@ -1,31 +1,47 @@
-// Orchestration de l'application : ouverture du paquet (et import d'une sauvegarde),
-// calibration, lecture, cotation, fins de bloc et exports, pause. Chaque action est
-// consignée dans le journal chaîné, écrit dans IndexedDB ; les réponses se
-// reconstruisent à partir du journal. Le verrouillage, le profil et la démo
-// arrivent à l'étape 4.
+// Orchestration de l'application : ouverture du paquet (ou de la démo) et import
+// d'une sauvegarde ; première utilisation (profil, calibration, consignes) ; lecture,
+// cotation, fins de bloc et exports ; pause ; verrouillage après inactivité.
+// Chaque action est consignée dans le journal chaîné, écrit dans IndexedDB ; les
+// réponses se reconstruisent à partir du journal.
+import { EMPREINTE_CONSIGNES } from "./consignes/consignes";
 import { PanneauCotation } from "./cotation/panneau";
 import { actionDeTouche, type EtatCotation, TYPES } from "./cotation/regles";
 import { el } from "./dom";
 import { ecranCalibration } from "./ecrans/calibration";
+import { ecranConsignes } from "./ecrans/consignes";
+import { ecranDemo } from "./ecrans/demo";
 import { ecranAuRevoir, ecranFinBloc, type Progression } from "./ecrans/finbloc";
 import { ErreurOuverture, ecranOuverture } from "./ecrans/ouverture";
+import { ecranProfil } from "./ecrans/profil";
+import { ecranVerrou } from "./ecrans/verrou";
 import { sha256Paquet } from "./empreinte/sha256";
 import { canonique } from "./journal/canonique";
-import { type Entree, nouvelleSession, verifierChaine } from "./journal/chaine";
+import { type Entree, nouvelleSession, type TypeEntree, verifierChaine } from "./journal/chaine";
 import { construireExport, estPrefixe, type Export, nomExport, telecharger, verifierExport } from "./journal/export";
 import { Journal } from "./journal/journal";
 import { rejouer } from "./journal/rejeu";
 import { EcranLecture, type EvenementLecture, type Position } from "./lecture/ecran";
 import { type ConfigLecture, lireConfigLecture, type Reglages, reglagesInitiaux } from "./lecture/reglages";
 import { PreparateurSignal } from "./lecture/signal";
-import type { LignePlan, Paquet } from "./relec/paquet";
+import { type Profil, profilValable } from "./profil/profil";
+import { ErreurPaquet, type LignePlan, type Paquet } from "./relec/paquet";
 import { type Calibration, calibrationValable } from "./signal/calibration";
 import { ChronoActif } from "./session/chrono";
 import { filtresEnregistres, type ReponseEnregistree, Session } from "./session/session";
-import { demanderPersistance, nomBase, type Stockage, StockageIndexedDB } from "./stockage/stockage";
+import {
+  demanderPersistance,
+  type MetaLecteur,
+  MetaLecteurIndexedDB,
+  nomBase,
+  nomBaseLecteur,
+  type Stockage,
+  StockageIndexedDB,
+} from "./stockage/stockage";
 import { COMMIT_APP, VERSION_APP } from "./version";
 
 const INACTIVITE_MAX_S = 180;
+const VERROUILLAGE_MIN_DEFAUT = 15;
+const VERIFICATION_INACTIVITE_MS = 5000;
 
 function estChampTexte(cible: EventTarget | null): boolean {
   return (
@@ -91,9 +107,25 @@ async function lireSauvegarde(f: File): Promise<Export> {
   return x as Export;
 }
 
+function detailsCalibration(c: Calibration): Record<string, unknown> {
+  return {
+    largeur_carte_centiemes_px: Math.round(c.largeurCartePx * 100),
+    device_pixel_ratio_milliemes: Math.round(c.devicePixelRatio * 1000),
+  };
+}
+
+/** Ce qu'il faut pour reprendre une présentation après un verrouillage. */
+interface Reprise {
+  debutS: number;
+  pagesVues: string[];
+  enPause: boolean;
+}
+
 export class Application {
   readonly #racine: HTMLElement;
   #calibration: Calibration | null = null;
+  #profil: Profil | null = null;
+  #consignesLues = false;
   #paquet: Paquet | null = null;
   #session: Session | null = null;
   #config: ConfigLecture | null = null;
@@ -105,43 +137,72 @@ export class Application {
   #tAffichageMs = 0;
   #avertissements: HTMLElement[] = [];
   #stockage: Stockage | null = null;
+  #metaLecteur: MetaLecteur | null = null;
   #journal: Journal | null = null;
   #meta: Record<string, unknown> = {};
   #sha: Promise<string> | null = null;
+  #shaValeur: string | null = null;
   #libererVerrou: (() => void) | null = null;
   #validationEnCours = false;
   /** Numéro du dernier affichage demandé : un affichage dépassé est abandonné. */
   #jeton = 0;
   #largeur = { largeur: window.innerWidth, etroite: false };
+  #derniereActivite = performance.now();
+  #verrouillageMin = VERROUILLAGE_MIN_DEFAUT;
+  #verrouille = false;
+  #reprise: Reprise | null = null;
+  #ecranAvantVerrou: Node[] = [];
 
   constructor(racine: HTMLElement) {
     this.#racine = racine;
     window.addEventListener("keydown", (e) => this.#touche(e), { capture: true });
     for (const t of ["keydown", "pointerdown", "pointermove", "wheel"] as const) {
-      window.addEventListener(t, () => this.#chrono.activite(), { passive: true });
+      window.addEventListener(
+        t,
+        () => {
+          this.#derniereActivite = performance.now();
+          this.#chrono.activite();
+        },
+        { passive: true },
+      );
     }
+    setInterval(() => this.#verifierInactivite(), VERIFICATION_INACTIVITE_MS);
   }
 
   demarrer(): void {
-    this.#afficher(ecranOuverture((p, f, s) => this.#apresOuverture(p, f, s)));
+    this.#afficher(
+      ecranOuverture(
+        (p, f, s) => this.#apresOuverture(p, f, s),
+        () => this.#demo(),
+      ),
+    );
+  }
+
+  #demo(): void {
+    this.#afficher(
+      ecranDemo(
+        (p, f) => this.#apresOuverture(p, f, null),
+        () => this.demarrer(),
+      ),
+    );
   }
 
   /** Rappel de surveillerLargeur : consigné dès qu'un journal est ouvert. */
   largeurFenetre(largeur: number, etroite: boolean): void {
     this.#largeur = { largeur, etroite };
-    this.#journal?.consigner("fenetre_etroite", { largeur_px: Math.round(largeur), etroite });
+    this.#consigner("fenetre_etroite", { largeur_px: Math.round(largeur), etroite });
   }
 
   /** Rappel de surveillerZoom. */
   zoomModifie(dpr: number): void {
-    this.#journal?.consigner("zoom_modifie", { device_pixel_ratio_milliemes: Math.round(dpr * 1000) });
+    this.#consigner("zoom_modifie", { device_pixel_ratio_milliemes: Math.round(dpr * 1000) });
   }
 
   #afficher(...noeuds: Node[]): void {
     this.#racine.replaceChildren(...this.#avertissements, ...noeuds);
   }
 
-  #consigner(type: Parameters<Journal["consigner"]>[0], details: Record<string, unknown>): void {
+  #consigner(type: TypeEntree, details: Record<string, unknown>): void {
     void this.#journal?.consigner(type, details).catch(() => {});
   }
 
@@ -157,16 +218,19 @@ export class Application {
     this.#racine.prepend(...this.#avertissements.slice(-1));
   }
 
-  async #apresOuverture(p: Paquet, fichier: File, sauvegarde: File | null): Promise<void> {
-    const nom = nomBase(p.index.lecteur, p.index.id_paquet);
+  async #apresOuverture(p: Paquet, fichier: Blob, sauvegarde: File | null): Promise<void> {
+    const lecteur = p.index.lecteur;
+    const nom = nomBase(lecteur, p.index.id_paquet);
     const config = lireConfigLecture(p.index.config_lecture);
     const liberer = await verrouiller(nom);
     if (!liberer) {
       throw new ErreurOuverture("Ce paquet est déjà ouvert dans un autre onglet : fermez-le d'abord.");
     }
     let stockage: Stockage;
+    let metaLecteur: MetaLecteur;
     try {
       stockage = await StockageIndexedDB.ouvrir(nom);
+      metaLecteur = await MetaLecteurIndexedDB.ouvrir(nomBaseLecteur(lecteur));
     } catch {
       liberer();
       throw new ErreurOuverture(
@@ -176,18 +240,18 @@ export class Application {
     }
     try {
       const sha = sha256Paquet(fichier);
-      sha.catch(() => {});
+      sha.then((h) => (this.#shaValeur = h)).catch(() => {});
       const local = await stockage.charger();
+      const duLecteur = await metaLecteur.lire();
       if (verifierChaine(local.journal).length || !memesReponses(rejouer(local.journal), local.reponses)) {
         throw new ErreurOuverture(
           "La sauvegarde de ce navigateur est altérée : n'allez pas plus loin et prévenez Grégoire.",
         );
       }
       let entrees: Entree[] = local.journal;
-      let importe: Export | null = null;
       if (sauvegarde) {
-        importe = await lireSauvegarde(sauvegarde);
-        if (importe.id_paquet !== p.index.id_paquet || importe.lecteur !== p.index.lecteur) {
+        const importe = await lireSauvegarde(sauvegarde);
+        if (importe.id_paquet !== p.index.id_paquet || importe.lecteur !== lecteur) {
           throw new ErreurOuverture("Sauvegarde refusée : elle ne correspond pas à ce paquet.");
         }
         if (importe.sha256_paquet !== (await sha)) {
@@ -200,14 +264,10 @@ export class Application {
           );
         }
         await stockage.ecrire({ entrees: importe.journal, reponses: importe.reponses, remplacer: true });
-        for (const [cle, valeur] of [
-          ["calibration", importe.calibration],
-          ["profil", importe.profil],
-        ] as const) {
-          if (valeur && local.meta[cle] === undefined) {
-            await stockage.ecrireMeta(cle, valeur);
-            local.meta[cle] = valeur;
-          }
+        // Le profil suit la sauvegarde ; la calibration non : elle dépend de l'écran.
+        if (importe.profil && local.meta.profil === undefined) {
+          await stockage.ecrireMeta("profil", importe.profil);
+          local.meta.profil = importe.profil;
         }
         entrees = importe.journal;
       }
@@ -222,22 +282,33 @@ export class Application {
       this.#reglages = reglagesInitiaux(config);
       this.#session = session;
       this.#stockage = stockage;
+      this.#metaLecteur = metaLecteur;
       this.#meta = local.meta;
       this.#sha = sha;
       this.#libererVerrou = liberer;
-      this.#calibration = (local.meta.calibration as Calibration | undefined) ?? null;
+      const min = p.index.config_lecture.verrouillage_inactivite_min;
+      this.#verrouillageMin = typeof min === "number" && min > 0 ? min : VERROUILLAGE_MIN_DEFAUT;
+      // Profil et calibration : ceux du paquet, sinon ceux du lecteur dans ce navigateur.
+      const profil = local.meta.profil ?? duLecteur.profil;
+      this.#profil = profilValable(profil, lecteur) ? profil : null;
+      // Calibration : la plus récente faite dans ce navigateur.
+      this.#calibration = ((duLecteur.calibration ?? local.meta.calibration) as Calibration | undefined) ?? null;
+      this.#consignesLues =
+        duLecteur.consignes === EMPREINTE_CONSIGNES ||
+        entrees.some((e) => e.type === "consignes" && e.details.empreinte_consignes === EMPREINTE_CONSIGNES);
       const journal = new Journal(stockage, entrees, nouvelleSession());
       journal.surErreur = () => this.#erreurStockage();
       this.#journal = journal;
     } catch (e) {
       stockage.fermer();
+      metaLecteur.fermer();
       liberer();
       throw e;
     }
     this.#ouvrirJournal(p, fichier, sauvegarde);
   }
 
-  #ouvrirJournal(p: Paquet, fichier: File, sauvegarde: File | null): void {
+  #ouvrirJournal(p: Paquet, fichier: Blob, sauvegarde: File | null): void {
     const journal = this.#journal as Journal;
     this.#consigner("ouverture", {
       lecteur: p.index.lecteur,
@@ -268,25 +339,76 @@ export class Application {
       () => this.#erreurStockage(),
     );
     this.#panneau = new PanneauCotation({
-      surValider: (e) => void this.#valider(e),
+      surValider: (e) => this.#valider(e),
       surRouvrir: () => this.#rouvrir(),
     });
-    if (calibrationValable(this.#calibration, window.devicePixelRatio || 1)) {
-      void this.#presenter();
+    // Profil et calibration repris du lecteur : copiés dans ce paquet, et consignés.
+    if (this.#profil && this.#meta.profil === undefined) this.#enregistrerProfil(this.#profil);
+    if (
+      this.#calibration &&
+      this.#calibrationValable() &&
+      JSON.stringify(this.#meta.calibration) !== JSON.stringify(this.#calibration)
+    ) {
+      this.#enregistrerCalibration(this.#calibration);
+    }
+    this.#suite();
+  }
+
+  #calibrationValable(): boolean {
+    return calibrationValable(this.#calibration, window.devicePixelRatio || 1);
+  }
+
+  #enregistrerMeta(cle: string, valeur: unknown): void {
+    this.#meta[cle] = valeur;
+    void this.#stockage?.ecrireMeta(cle, valeur).catch(() => this.#erreurStockage());
+    void this.#metaLecteur?.ecrire(cle, valeur).catch(() => this.#erreurStockage());
+  }
+
+  #enregistrerProfil(p: Profil): void {
+    this.#profil = p;
+    this.#enregistrerMeta("profil", p);
+    this.#consigner("profil", { ...p });
+  }
+
+  #enregistrerCalibration(c: Calibration): void {
+    this.#calibration = c;
+    this.#enregistrerMeta("calibration", c);
+    this.#consigner("calibration", detailsCalibration(c));
+  }
+
+  /** Première utilisation (profil, calibration, consignes), puis la lecture. */
+  #suite(): void {
+    const code = (this.#paquet as Paquet).index.lecteur;
+    if (!this.#profil) {
+      this.#afficher(
+        ecranProfil(code, (p) => {
+          this.#enregistrerProfil(p);
+          this.#suite();
+        }),
+      );
       return;
     }
-    this.#afficher(
-      ecranCalibration(this.#calibration, (c) => {
-        this.#calibration = c;
-        this.#meta.calibration = c;
-        void this.#stockage?.ecrireMeta("calibration", c).catch(() => this.#erreurStockage());
-        this.#consigner("calibration", {
-          largeur_carte_centiemes_px: Math.round(c.largeurCartePx * 100),
-          device_pixel_ratio_milliemes: Math.round(c.devicePixelRatio * 1000),
-        });
-        void this.#presenter();
-      }),
-    );
+    if (!this.#calibrationValable()) {
+      this.#afficher(
+        ecranCalibration(this.#calibration, (c) => {
+          this.#enregistrerCalibration(c);
+          this.#suite();
+        }),
+      );
+      return;
+    }
+    if (!this.#consignesLues) {
+      this.#afficher(
+        ecranConsignes(() => {
+          this.#consignesLues = true;
+          void this.#metaLecteur?.ecrire("consignes", EMPREINTE_CONSIGNES).catch(() => this.#erreurStockage());
+          this.#consigner("consignes", { empreinte_consignes: EMPREINTE_CONSIGNES });
+          this.#suite();
+        }),
+      );
+      return;
+    }
+    void this.#presenter();
   }
 
   #position(l: LignePlan): Position {
@@ -339,8 +461,11 @@ export class Application {
     }
   }
 
-  /** Affiche la présentation courante du plan (ou la rouverte). */
-  async #presenter(): Promise<void> {
+  /**
+   * Affiche la présentation courante du plan (ou la rouverte). Avec `reprise`
+   * (après un verrouillage) : même page, même temps actif, pas de nouvel affichage.
+   */
+  async #presenter(reprise: Reprise | null = null): Promise<void> {
     const s = this.#session as Session;
     const l = s.courante;
     const jeton = ++this.#jeton;
@@ -357,8 +482,10 @@ export class Application {
     this.#signal = new PreparateurSignal(segment);
     segment.effacer();
     const panneau = this.#panneau as PanneauCotation;
-    const precedente = s.rouverte ? s.precedenteRouverte : null;
-    panneau.charger(precedente ? etatDe(precedente) : undefined);
+    if (!reprise) {
+      const precedente = s.rouverte ? s.precedenteRouverte : null;
+      panneau.charger(precedente ? etatDe(precedente) : undefined);
+    }
     panneau.rouvrirPossible = s.peutRouvrir;
     const exporter = el("button", { type: "button", class: "exporter", title: "Télécharger l'export" }, "Exporter");
     exporter.addEventListener("click", () => this.#exporter("demande", l.bloc));
@@ -374,71 +501,96 @@ export class Application {
       surReprendre: () => this.#pause(false),
       surEvenement: (e) => this.#evenement(l.rang, e),
       actionsEntete: [exporter],
+      ...(reprise ? { reprise } : {}),
     });
     this.#afficher(this.#ecran.racine);
     this.#ecran.dessiner();
+    if (reprise) {
+      if (reprise.enPause) this.#ecran.enPause = true;
+      else this.#chrono.demarrer();
+      return;
+    }
     this.#tAffichageMs = Date.now();
     this.#consigner("affichage", { rang: l.rang, bloc: l.bloc, presentation_id: l.presentation_id });
     this.#chrono = new ChronoActif(INACTIVITE_MAX_S);
     this.#chrono.demarrer();
   }
 
-  async #valider(e: EtatCotation): Promise<void> {
+  /**
+   * Valide la cotation. Tout se fait dans le geste du lecteur (touche Entrée ou clic),
+   * sans attente : la réponse et son entrée de journal sont scellées, et l'export de
+   * fin de bloc part tout de suite (§ 6.5). L'écriture dans IndexedDB suit.
+   */
+  #valider(e: EtatCotation): void {
     const s = this.#session as Session;
     const l = s.courante;
     const r = this.#reglages as Reglages;
     const ecran = this.#ecran;
+    const panneau = this.#panneau as PanneauCotation;
     if (!l || !ecran || e.reponse === null || this.#validationEnCours) return;
-    this.#validationEnCours = true;
-    try {
-      const tValidationMs = Date.now();
-      const dureeActiveMs = Math.round(this.#chrono.dureeS() * 1000);
-      const sha256 = await (this.#sha as Promise<string>);
-      const rep: ReponseEnregistree = {
-        lecteur: s.index.lecteur,
-        phase: s.index.phase,
-        bloc: l.bloc,
-        rang: l.rang,
-        presentation_id: l.presentation_id,
-        store_id: l.store_id,
-        entrainement: l.entrainement,
-        reponse: e.reponse,
-        type_acceleration: e.types.has("acceleration"),
-        type_ralentissement: e.types.has("ralentissement"),
-        type_sirpids: e.types.has("sirpids"),
-        type_autre: e.types.has("autre"),
-        autre_texte: e.types.has("autre") ? e.autreTexte.trim() : "",
-        artefact: e.artefact,
-        t_affichage_ms: this.#tAffichageMs,
-        t_validation_ms: tValidationMs,
-        duree_active_ms: dureeActiveMs,
-        n_pages_vues: ecran.nPagesVues,
-        longueur_page_finale: r.pageS,
-        sensibilite_finale: r.uvParMmEeg,
-        filtres_finaux: filtresEnregistres(r.filtres),
-        rouverte: s.rouverte,
-        version_app: VERSION_APP,
-        sha256_paquet: sha256,
-      };
-      const issue = s.enregistrer(rep);
-      await (this.#journal as Journal).consigner("validation", { reponse: rep }, { reponse: rep });
-      if (issue.finBloc) {
-        this.#finBloc(l, issue.finPlan);
+    if (this.#shaValeur === null) {
+      // L'empreinte du paquet entre dans la réponse. La dernière validation d'un bloc doit
+      // exporter dans le geste du lecteur : elle attend d'être refaite ; les autres attendent.
+      const finira = s.memeBloc(l).every((x) => x.rang === l.rang || s.reponseDe(x.rang) !== undefined);
+      if (finira) {
+        panneau.signaler("Calcul de l'empreinte du paquet en cours : validez à nouveau dans un instant.");
         return;
       }
-      await this.#presenter();
-    } catch {
-      this.#erreurStockage();
-    } finally {
-      this.#validationEnCours = false;
+      this.#validationEnCours = true;
+      void (this.#sha as Promise<string>)
+        .finally(() => (this.#validationEnCours = false))
+        .then(
+          () => this.#valider(e),
+          () => this.#erreurStockage(),
+        );
+      return;
     }
+    const rep: ReponseEnregistree = {
+      lecteur: s.index.lecteur,
+      phase: s.index.phase,
+      bloc: l.bloc,
+      rang: l.rang,
+      presentation_id: l.presentation_id,
+      store_id: l.store_id,
+      entrainement: l.entrainement,
+      reponse: e.reponse,
+      type_acceleration: e.types.has("acceleration"),
+      type_ralentissement: e.types.has("ralentissement"),
+      type_sirpids: e.types.has("sirpids"),
+      type_autre: e.types.has("autre"),
+      autre_texte: e.types.has("autre") ? e.autreTexte.trim() : "",
+      artefact: e.artefact,
+      t_affichage_ms: this.#tAffichageMs,
+      t_validation_ms: Date.now(),
+      duree_active_ms: Math.round(this.#chrono.dureeS() * 1000),
+      n_pages_vues: ecran.nPagesVues,
+      longueur_page_finale: r.pageS,
+      sensibilite_finale: r.uvParMmEeg,
+      filtres_finaux: filtresEnregistres(r.filtres),
+      rouverte: s.rouverte,
+      version_app: VERSION_APP,
+      sha256_paquet: this.#shaValeur,
+    };
+    const issue = s.enregistrer(rep);
+    const ecriture = (this.#journal as Journal).consigner("validation", { reponse: rep }, { reponse: rep });
+    let fichier: string | null = null;
+    if (issue.finBloc) {
+      this.#consigner("fin_bloc", { bloc: l.bloc, entrainement: l.entrainement, fin_plan: issue.finPlan });
+      fichier = this.#exporter("fin_bloc", l.bloc);
+    }
+    this.#validationEnCours = true;
+    ecriture
+      .then(
+        () => (issue.finBloc ? this.#finBloc(l, issue.finPlan, fichier) : this.#presenter()),
+        () => this.#erreurStockage(),
+      )
+      .finally(() => (this.#validationEnCours = false));
   }
 
-  #finBloc(l: LignePlan, finPlan: boolean): void {
+  #finBloc(l: LignePlan, finPlan: boolean, fichier: string | null): void {
     const s = this.#session as Session;
+    this.#jeton++;
     this.#liberer();
-    this.#consigner("fin_bloc", { bloc: l.bloc, entrainement: l.entrainement, fin_plan: finPlan });
-    this.#exporter("fin_bloc", l.bloc);
     this.#afficher(
       ecranFinBloc({
         entrainement: l.entrainement,
@@ -446,6 +598,7 @@ export class Application {
         nBlocs: s.nBlocs,
         finPlan,
         progression: this.#progression(),
+        nomExport: fichier,
         surContinuer: () => void this.#presenter(),
         surQuitter: () => this.#quitter(),
         surExporter: () => this.#exporter("demande", l.bloc),
@@ -453,30 +606,34 @@ export class Application {
     );
   }
 
-  /** Consigne l'export puis télécharge le fichier (journal complet, entrée d'export comprise). */
-  #exporter(motif: "fin_bloc" | "demande", bloc: number): void {
+  /**
+   * Consigne l'export puis télécharge le fichier (journal complet, entrée d'export
+   * comprise), sans attente : à appeler dans un geste du lecteur. Renvoie le nom du
+   * fichier, ou null si l'empreinte du paquet n'est pas encore connue.
+   */
+  #exporter(motif: "fin_bloc" | "demande", bloc: number): string | null {
     const s = this.#session as Session;
     const journal = this.#journal as Journal;
+    if (this.#shaValeur === null) return null;
     const fichier = nomExport(s.index.lecteur, s.index.phase, bloc, new Date());
-    void (this.#sha as Promise<string>).then((sha256) => {
-      this.#consigner("export", { fichier, motif });
-      telecharger(
-        fichier,
-        construireExport({
-          version_app: VERSION_APP,
-          commit_app: COMMIT_APP,
-          exporte_le: new Date().toISOString(),
-          id_paquet: s.index.id_paquet,
-          lecteur: s.index.lecteur,
-          phase: s.index.phase,
-          sha256_paquet: sha256,
-          profil: this.#meta.profil ?? null,
-          calibration: this.#meta.calibration ?? null,
-          reponses: s.reponses,
-          journal: [...journal.entrees],
-        }),
-      );
-    });
+    this.#consigner("export", { fichier, motif });
+    telecharger(
+      fichier,
+      construireExport({
+        version_app: VERSION_APP,
+        commit_app: COMMIT_APP,
+        exporte_le: new Date().toISOString(),
+        id_paquet: s.index.id_paquet,
+        lecteur: s.index.lecteur,
+        phase: s.index.phase,
+        sha256_paquet: this.#shaValeur,
+        profil: this.#meta.profil ?? null,
+        calibration: this.#meta.calibration ?? null,
+        reponses: s.reponses,
+        journal: [...journal.entrees],
+      }),
+    );
+    return fichier;
   }
 
   #auRevoir(): void {
@@ -489,6 +646,7 @@ export class Application {
   }
 
   #quitter(): void {
+    this.#jeton++;
     this.#liberer();
     this.#consigner("quitter", {});
     this.#auRevoir();
@@ -515,10 +673,51 @@ export class Application {
     else this.#chrono.demarrer();
   }
 
+  #verifierInactivite(): void {
+    if (!this.#paquet || this.#verrouille) return;
+    if (performance.now() - this.#derniereActivite >= this.#verrouillageMin * 60_000) this.#verrouiller();
+  }
+
+  /** Verrouillage (§ 6.5) : signal et clé effacés de la mémoire, mot de passe redemandé. */
+  #verrouiller(): void {
+    const paquet = this.#paquet as Paquet;
+    const ecran = this.#ecran;
+    this.#verrouille = true;
+    this.#reprise = ecran ? { debutS: ecran.debutS, pagesVues: ecran.pagesVues, enPause: ecran.enPause } : null;
+    this.#ecranAvantVerrou = this.#reprise
+      ? []
+      : [...this.#racine.childNodes].filter((n) => !this.#avertissements.includes(n as HTMLElement));
+    this.#chrono.pause();
+    this.#jeton++;
+    this.#liberer();
+    paquet.verrouiller();
+    this.#consigner("verrouillage", { inactivite_min: this.#verrouillageMin });
+    this.#afficher(ecranVerrou(this.#verrouillageMin, (mdp) => this.#deverrouiller(mdp)));
+  }
+
+  /** Redérive la clé et revérifie l'index ; renvoie un message d'erreur, ou null. */
+  async #deverrouiller(mdp: string): Promise<string | null> {
+    const paquet = this.#paquet as Paquet;
+    try {
+      await paquet.deverrouiller(mdp);
+    } catch (e) {
+      this.#consigner("deverrouillage_refuse", {});
+      return e instanceof ErreurPaquet ? e.message : "Déverrouillage impossible.";
+    }
+    this.#verrouille = false;
+    this.#derniereActivite = performance.now();
+    this.#consigner("deverrouillage", {});
+    const reprise = this.#reprise;
+    this.#reprise = null;
+    if (reprise && this.#session?.courante) void this.#presenter(reprise);
+    else this.#afficher(...this.#ecranAvantVerrou);
+    return null;
+  }
+
   #touche(e: KeyboardEvent): void {
     const ecran = this.#ecran;
     const panneau = this.#panneau;
-    if (!ecran || !panneau || !this.#racine.contains(ecran.racine)) return;
+    if (!ecran || !panneau || this.#verrouille || !this.#racine.contains(ecran.racine)) return;
     if (ecran.enPause) {
       if (e.key === "Escape") {
         e.preventDefault();

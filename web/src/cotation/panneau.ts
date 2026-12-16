@@ -135,6 +135,11 @@ export class PanneauCotation {
     this.#rendre();
   }
 
+  /** Affiche un message sous les boutons (par exemple : validation momentanément impossible). */
+  signaler(texte: string): void {
+    this.#message.textContent = texte;
+  }
+
   /** Active ou grise « Rouvrir la précédente ». */
   set rouvrirPossible(v: boolean) {
     this.#rouvrir.disabled = !v;

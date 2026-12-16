@@ -5,6 +5,8 @@
 // lu ensuite à la demande par slice, puis déchiffré en mémoire : le fichier n'est
 // jamais entièrement chargé. La clé dérivée est une CryptoKey non exportable.
 
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { normaliserMotDePasse } from "./motdepasse";
 
 export const MAGIQUE = "RELEC1";
@@ -239,16 +241,47 @@ function validerIndex(v: unknown, nBlocs: number): Index {
 export class Paquet {
   readonly entete: Entete;
   readonly index: Index;
+  /** SHA-256 de l'index déchiffré : le déverrouillage doit retrouver le même. */
+  readonly empreinteIndex: string;
   readonly #source: SourceOctets;
-  readonly #cle: CryptoKey;
+  #cle: CryptoKey | null;
   readonly #debutBlocs: number;
 
-  constructor(source: SourceOctets, entete: Entete, index: Index, cle: CryptoKey, debut: number) {
+  constructor(
+    source: SourceOctets,
+    entete: Entete,
+    index: Index,
+    cle: CryptoKey,
+    debut: number,
+    empreinteIndex: string,
+  ) {
     this.#source = source;
     this.entete = entete;
     this.index = index;
     this.#cle = cle;
     this.#debutBlocs = debut;
+    this.empreinteIndex = empreinteIndex;
+  }
+
+  get verrouille(): boolean {
+    return this.#cle === null;
+  }
+
+  /** Oublie la clé dérivée (§ 6.5) : plus aucun segment ne se lit avant le déverrouillage. */
+  verrouiller(): void {
+    this.#cle = null;
+  }
+
+  /**
+   * Redérive la clé à partir du mot de passe et redéchiffre l'index, qui doit être
+   * exactement celui de l'ouverture. Lève ErreurPaquet sinon ; le paquet reste verrouillé.
+   */
+  async deverrouiller(saisie: string): Promise<void> {
+    const p = await ouvrirPaquet(this.#source, saisie);
+    if (p.empreinteIndex !== this.empreinteIndex) {
+      throw new ErreurPaquet("falsifie", "Ce paquet n'est plus celui qui était ouvert.");
+    }
+    this.#cle = p.#cle;
   }
 
   /** Lit et déchiffre un segment ; refuse un bloc déplacé, modifié ou d'un autre paquet. */
@@ -256,13 +289,15 @@ export class Paquet {
     if (!Object.hasOwn(this.index.blocs, storeId)) {
       throw new ErreurPaquet("format", "Segment absent du paquet.");
     }
+    if (this.#cle === null) throw new ErreurPaquet("mot_de_passe", "Paquet verrouillé.");
+    const cle = this.#cle;
     const numero = this.index.blocs[storeId] as number;
     const t = this.entete.taille_bloc_chiffre;
     const debut = this.#debutBlocs + numero * t;
     const bloc = await lireOctets(this.#source, debut, debut + t);
     let clair: ArrayBuffer;
     try {
-      clair = await dechiffrer(this.#cle, bloc, aadSegment(this.index.id_paquet, numero));
+      clair = await dechiffrer(cle, bloc, aadSegment(this.index.id_paquet, numero));
     } catch {
       throw new ErreurPaquet("falsifie", "Segment illisible : paquet modifié ou corrompu.");
     }
@@ -314,10 +349,12 @@ export async function ouvrirPaquet(source: SourceOctets, saisie: string): Promis
     throw new ErreurPaquet("mot_de_passe", "Mot de passe incorrect.");
   }
   let index: Index;
+  let empreinteIndex: string;
   try {
+    empreinteIndex = bytesToHex(sha256(new Uint8Array(clair)));
     index = validerIndex(lireJsonPrefixe(clair), entete.n_blocs_chiffres);
   } finally {
     new Uint8Array(clair).fill(0);
   }
-  return new Paquet(source, entete, index, cle, prefixe.length);
+  return new Paquet(source, entete, index, cle, prefixe.length, empreinteIndex);
 }

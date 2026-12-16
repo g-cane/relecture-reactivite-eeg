@@ -422,3 +422,102 @@ kbd {
 .ouverture .import label {
   display: block;
 }
+
+/* Profil, consignes, démo, verrouillage */
+.ouverture .valider,
+.consignes .valider {
+  padding: 0.5rem 1.2rem;
+  font-weight: 600;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  align-self: flex-start;
+}
+
+.ouverture .valider:disabled,
+.consignes .valider:disabled {
+  opacity: 0.5;
+}
+
+.ouverture input[type="text"] {
+  padding: 0.3rem;
+  max-width: 24rem;
+}
+
+.oui-non {
+  border: none;
+  padding: 0;
+  margin: 0.2rem 0 0;
+  display: flex;
+  gap: 1.2rem;
+}
+
+.oui-non legend {
+  padding: 0;
+  margin-bottom: 0.3rem;
+}
+
+.ouverture .actions {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.lien-demo {
+  margin-top: 1.5rem;
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mot-de-passe-affiche code {
+  display: inline-block;
+  font-size: 1.4rem;
+  letter-spacing: 0.12em;
+  padding: 0.4rem 0.8rem;
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  background: var(--fond-panneau);
+}
+
+.consignes {
+  max-width: 52rem;
+  margin: 2.5rem auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.liste-consignes {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  line-height: 1.45;
+}
+
+.liste-consignes ul {
+  margin: 0.3rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.consignes .case {
+  font-weight: 600;
+}
+
+.fichier-export code {
+  font-size: 0.95rem;
+  padding: 0.1rem 0.35rem;
+  background: var(--fond-panneau);
+  border: 1px solid var(--bord);
+  border-radius: 3px;
+  word-break: break-all;
+}
+
+.fichier-export p {
+  margin: 0.2rem 0;
+}

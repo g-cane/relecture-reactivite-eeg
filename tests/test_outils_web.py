@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import numpy as np
@@ -76,3 +77,12 @@ def test_paquet_demo(tmp_path):
         assert np.abs(donnees[:8, : meta["n_utile"]]).max() > 0
     with pytest.raises(relec.MotDePasseIncorrect):
         relec.ouvrir_paquet(r["chemin"], "ABCD-EFGH-JKLM-NPQR")
+
+
+def test_paquet_demo_options(tmp_path):
+    gpd.main([str(tmp_path), "--lecteur", "CONS", "--version-attendue", "9.9.9"])
+    p = relec.ouvrir_paquet(tmp_path / gpd.NOM_PAQUET, gpd.MOT_DE_PASSE_DEMO)
+    assert p.index["lecteur"] == "CONS"
+    assert p.index["version_app_attendue"] == "9.9.9"
+    sha = (tmp_path / (gpd.NOM_PAQUET + ".sha256")).read_text(encoding="utf-8").split()[0]
+    assert sha == hashlib.sha256((tmp_path / gpd.NOM_PAQUET).read_bytes()).hexdigest()

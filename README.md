@@ -72,7 +72,10 @@ cd web && npx playwright test --project=chromium
 ```
 
 Ces tests tournent sur le site construit (`vite build` puis `vite preview`), tel
-qu'il sera publié, CSP comprise. Pour produire des captures de l'écran de lecture
+qu'il sera publié, CSP comprise. La construction du site (`vite build`) génère
+aussi `paquet_demo.relec`, synthétique, avec `outils/generer_paquet_demo.py`, dans
+un dossier temporaire ; il n'est jamais versionné. Le serveur de développement le
+sert de la même façon. Pour produire des captures de l'écran de lecture
 sur le paquet démo synthétique (dossier hors du dépôt) :
 
 ```bash
