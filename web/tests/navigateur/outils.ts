@@ -26,5 +26,5 @@ export async function ouvrirDemo(page: Page, motDePasse = MOT_DE_PASSE_DEMO): Pr
   await page.locator("#mot-de-passe").fill(motDePasse);
   await page.getByRole("button", { name: "Ouvrir" }).click();
   await page.getByRole("button", { name: "Valider la calibration" }).click();
-  await expect(page.locator(".ecran-lecture canvas")).toBeVisible();
+  await expect(page.locator(".zone-trace canvas")).toBeVisible();
 }

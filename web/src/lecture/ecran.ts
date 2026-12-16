@@ -20,11 +20,15 @@ import {
 } from "./geometrie";
 import type { ConfigLecture, Reglages } from "./reglages";
 import type { PreparateurSignal } from "./signal";
+import { Frise } from "./frise";
 import { dessiner, MARGES } from "./trace";
 
 /** Action journalisable (le journal arrive à l'étape 3). */
 export type EvenementLecture =
-  | { type: "page_suivante" | "page_precedente" | "demi_page" | "recentrer"; debutS: number }
+  | {
+      type: "page_suivante" | "page_precedente" | "demi_page" | "recentrer" | "frise";
+      debutS: number;
+    }
   | { type: "longueur_page"; pageS: number }
   | { type: "sensibilite"; uvParMm: number }
   | { type: "sensibilite_ecg"; uvParMm: number }
@@ -37,8 +41,9 @@ export interface Position {
   rangDansBloc: number;
   nDansBloc: number;
   entrainement: boolean;
-  /** Part du plan déjà cotée, entre 0 et 1. */
-  progression: number;
+  /** Rang dans le plan (à partir de 1) et taille du plan. */
+  rang: number;
+  total: number;
 }
 
 export interface OptionsEcran {
@@ -51,6 +56,7 @@ export interface OptionsEcran {
   dureeStimS: number;
   panneau: HTMLElement;
   surEvenement?: (e: EvenementLecture) => void;
+  surReprendre?: () => void;
 }
 
 function texteEntete(p: Position): string {
@@ -79,6 +85,9 @@ export class EcranLecture {
   readonly #selEcg: HTMLSelectElement | null;
   readonly #menuFiltres: HTMLElement;
   readonly #observateur: ResizeObserver;
+  readonly #frise: Frise;
+  readonly #voile: HTMLElement;
+  readonly #aside: HTMLElement;
   #debutS: number;
   #pagesVues = new Set<string>();
   #image = 0;
@@ -94,7 +103,12 @@ export class EcranLecture {
       { class: "entete" },
       el("span", { class: "position" }, texteEntete(p)),
       p.entrainement ? el("span", { class: "badge-entrainement" }, "Entraînement") : null,
-      el("progress", { max: 1, value: p.progression, "aria-label": "Progression" }),
+      el(
+        "div",
+        { class: "progression" },
+        el("progress", { max: p.total, value: p.rang - 1, "aria-label": "Progression" }),
+        el("span", { class: "compteur" }, `${p.rang} / ${p.total}`),
+      ),
     );
 
     this.#boutonPage = el("button", { type: "button", class: "bouton-page", title: "Touche P" });
@@ -160,15 +174,25 @@ export class EcranLecture {
       el("div", { class: "groupe" }, this.#baseTemps),
     );
 
+    this.#frise = new Frise((t) => this.allerA(t));
     this.#canvas = el("canvas", { "aria-label": "Tracé EEG" });
-    this.#zone = el("div", { class: "zone-trace" }, this.#canvas);
+    const reprendre = el("button", { type: "button", class: "valider" }, "Reprendre ", el("kbd", {}, "Échap"));
+    reprendre.addEventListener("click", () => o.surReprendre?.());
+    this.#voile = el(
+      "div",
+      { class: "voile-pause", hidden: true },
+      el("p", {}, "Lecture en pause : le tracé est masqué et le temps n'est pas compté."),
+      reprendre,
+    );
+    this.#zone = el("div", { class: "zone-trace" }, this.#canvas, this.#voile);
     this.racine = el(
       "div",
       { class: "ecran-lecture" },
       entete,
       outils,
+      el("div", { class: "zone-frise" }, this.#frise.racine),
       this.#zone,
-      el("aside", { class: "panneau-cotation" }, o.panneau),
+      (this.#aside = el("aside", { class: "panneau-cotation" }, o.panneau)),
     );
     this.#debutS = debutCentre(r.pageS, this.#bornes());
     // Redessin au plus une fois par image (le texte de la barre d'outils peut changer sa hauteur).
@@ -181,6 +205,20 @@ export class EcranLecture {
     });
     this.#observateur.observe(this.#zone);
     this.#majTextes();
+  }
+
+  /** Pause : tracé masqué, panneau et outils inactifs ; la page et les réglages restent. */
+  set enPause(v: boolean) {
+    this.#voile.hidden = !v;
+    this.#canvas.style.visibility = v ? "hidden" : "";
+    this.#frise.racine.style.visibility = v ? "hidden" : "";
+    this.#aside.inert = v;
+    for (const e of this.racine.querySelectorAll<HTMLElement>(".barre-outils")) e.inert = v;
+    if (v) this.#voile.querySelector("button")?.focus();
+  }
+
+  get enPause(): boolean {
+    return !this.#voile.hidden;
   }
 
   get debutS(): number {
@@ -273,6 +311,15 @@ export class EcranLecture {
     this.dessiner();
   }
 
+  /** Centre la page sur l'instant `tS` (clic sur la frise). */
+  allerA(tS: number): void {
+    const nouveau = borner(tS - this.#o.reglages.pageS / 2, this.#bornes());
+    if (nouveau === this.#debutS) return;
+    this.#debutS = nouveau;
+    this.#o.surEvenement?.({ type: "frise", debutS: nouveau });
+    this.dessiner();
+  }
+
   recentrer(): void {
     this.#debutS = debutCentre(this.#o.reglages.pageS, this.#bornes());
     this.#o.surEvenement?.({ type: "recentrer", debutS: this.#debutS });
@@ -327,6 +374,14 @@ export class EcranLecture {
       pxParMm: this.#o.pxParMm,
       uvParMmEeg: r.uvParMmEeg,
       uvParMmEcg: r.uvParMmEcg,
+      debutS: this.#debutS,
+      pageS: r.pageS,
+    });
+    const [avant, apres] = this.#o.config.fenetre_affichee_s;
+    this.#frise.dessiner({
+      minS: avant,
+      maxS: this.#o.dureeStimS + apres,
+      dureeStimS: this.#o.dureeStimS,
       debutS: this.#debutS,
       pageS: r.pageS,
     });

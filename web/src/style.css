@@ -42,15 +42,22 @@ button:hover {
   border-color: #888;
 }
 
+/* Pastilles de raccourcis : police sans empattement, lettres larges (le O est rond,
+   bien distinct d'un zéro), zéro barré si la police le propose. */
 kbd {
   display: inline-block;
-  min-width: 1.4em;
-  padding: 0 0.3em;
-  border: 1px solid #aaa;
-  border-radius: 3px;
+  min-width: 1.6em;
+  padding: 0 0.35em;
+  border: 1px solid #999;
+  border-bottom-width: 2px;
+  border-radius: 4px;
   background: #fafafa;
-  font-family: ui-monospace, monospace;
+  color: #111;
+  font-family: "Segoe UI", Arial, Helvetica, sans-serif;
   font-size: 0.85em;
+  font-weight: 700;
+  font-variant-numeric: slashed-zero;
+  line-height: 1.5;
   text-align: center;
 }
 
@@ -108,10 +115,11 @@ kbd {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 290px;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   grid-template-areas:
     "entete entete"
     "outils panneau"
+    "frise panneau"
     "trace panneau";
 }
 
@@ -125,10 +133,41 @@ kbd {
   font-weight: 600;
 }
 
-.entete progress {
+.entete .progression {
+  position: relative;
   flex: 1;
   max-width: 24rem;
   margin-left: auto;
+}
+
+.entete progress {
+  display: block;
+  width: 100%;
+  height: 1.3rem;
+}
+
+.entete .compteur {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}
+
+.zone-frise {
+  grid-area: frise;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--bord);
+}
+
+.zone-frise .frise {
+  display: block;
+  width: 100%;
+  height: 24px;
+  cursor: pointer;
 }
 
 .badge-entrainement {
@@ -273,4 +312,65 @@ kbd {
 
 .cotation .valider kbd {
   color: #111;
+}
+
+.voile-pause {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: #f3f4f6;
+  font-size: 1.1rem;
+}
+
+.voile-pause[hidden] {
+  display: none;
+}
+
+.voile-pause .valider {
+  padding: 0.5rem 1.2rem;
+  font-weight: 600;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.cotation .types .choix:disabled {
+  background: #f0f0f0;
+  color: #777;
+}
+
+.cotation .message {
+  margin: 0.2rem 0 0.6rem;
+  font-weight: 600;
+}
+
+.cotation .rouvrir:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fin-bloc {
+  max-width: 40rem;
+  margin: 4rem auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.fin-bloc .actions {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.fin-bloc .valider {
+  padding: 0.5rem 1.2rem;
+  font-weight: 600;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }

@@ -146,6 +146,8 @@ describe("rendu", () => {
         textes.push(t);
       },
       setLineDash() {},
+      translate() {},
+      rotate() {},
       strokeStyle: "",
       fillStyle: "",
       lineWidth: 1,
@@ -200,5 +202,26 @@ describe("rendu", () => {
     const v = s.groupes[0]?.lignes[0]?.valeursUv as Float64Array;
     prep.effacer();
     expect(v.every((x) => x === 0)).toBe(true);
+  });
+});
+
+describe("bande des graduations", () => {
+  it("les QRS de l'ECG, dessinés vers le bas, n'atteignent pas la bande", () => {
+    const seg = segmentSinus();
+    const { n_total, n_utile } = seg.meta;
+    for (let j = 0; j < n_utile; j += FS) seg.donnees[8 * n_total + j] = 9500; // 950 µV
+    const s = new PreparateurSignal(seg).preparer(FILTRES);
+    for (const [hauteur, uvParMmEcg] of [
+      [900, 100],
+      [650, 100],
+      [650, 50],
+    ]) {
+      const p = { largeur: 1500, hauteur, pxParMm: 3.78, uvParMmEeg: 10, uvParMmEcg, debutS: -5, pageS: 10 };
+      const d = disposer(s, p as Parameters<typeof disposer>[1]);
+      const ecg = d.lignes.at(-1);
+      expect(ecg?.libelle).toBe("ECG");
+      const { y } = pointsTrace(ecg!, s, d, p as Parameters<typeof disposer>[1]);
+      expect(Math.max(...y)).toBeLessThan(d.hautAxe);
+    }
   });
 });

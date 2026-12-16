@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { ouvrirDemo, surveillerReseau } from "./outils";
 
 async function canvasNonVide(page: Page): Promise<number> {
-  return page.locator(".ecran-lecture canvas").evaluate((c: HTMLCanvasElement) => {
+  return page.locator(".zone-trace canvas").evaluate((c: HTMLCanvasElement) => {
     const ctx = c.getContext("2d") as CanvasRenderingContext2D;
     const d = ctx.getImageData(0, 0, c.width, c.height).data;
     let sombres = 0;
@@ -50,7 +50,7 @@ test("navigation et réglages au clavier, sans effet sur la page du navigateur",
   await page.keyboard.press("ArrowDown");
   await expect(page.getByLabel("Sensibilité EEG")).toHaveValue("15");
   const image = () =>
-    page.locator(".ecran-lecture canvas").evaluate((c: HTMLCanvasElement) => c.toDataURL());
+    page.locator(".zone-trace canvas").evaluate((c: HTMLCanvasElement) => c.toDataURL());
   const image0 = await image();
   await page.keyboard.press("ArrowRight");
   expect(await image()).not.toBe(image0);
