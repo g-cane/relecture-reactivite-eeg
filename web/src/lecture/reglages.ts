@@ -28,6 +28,11 @@ export function lireConfigLecture(c: Record<string, unknown>): ConfigLecture {
   ) {
     throw new Error("réglages de lecture incomplets dans le paquet");
   }
+  // Les sensibilités sont journalisées telles quelles : entiers seulement.
+  const s = cl.sensibilite_uV_par_mm;
+  if (![...s.paliers, s.defaut, s.ecg_defaut].every((v) => Number.isSafeInteger(v) && v > 0)) {
+    throw new Error("sensibilités non entières dans le paquet");
+  }
   return cl;
 }
 

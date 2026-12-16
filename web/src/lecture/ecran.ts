@@ -23,7 +23,7 @@ import type { PreparateurSignal } from "./signal";
 import { Frise } from "./frise";
 import { dessiner, MARGES } from "./trace";
 
-/** Action journalisable (le journal arrive à l'étape 3). */
+/** Action journalisée. */
 export type EvenementLecture =
   | {
       type: "page_suivante" | "page_precedente" | "demi_page" | "recentrer" | "frise";
@@ -57,6 +57,8 @@ export interface OptionsEcran {
   panneau: HTMLElement;
   surEvenement?: (e: EvenementLecture) => void;
   surReprendre?: () => void;
+  /** Boutons ajoutés à droite de l'en-tête (export à la demande). */
+  actionsEntete?: HTMLElement[];
 }
 
 function texteEntete(p: Position): string {
@@ -109,6 +111,7 @@ export class EcranLecture {
         el("progress", { max: p.total, value: p.rang - 1, "aria-label": "Progression" }),
         el("span", { class: "compteur" }, `${p.rang} / ${p.total}`),
       ),
+      ...(o.actionsEntete ?? []),
     );
 
     this.#boutonPage = el("button", { type: "button", class: "bouton-page", title: "Touche P" });

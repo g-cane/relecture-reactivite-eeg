@@ -76,6 +76,7 @@ def generer(dossier: Path) -> dict:
     )
     verite = {
         "mot_de_passe": mdp,
+        "sha256_paquet": hashlib.sha256(resume.chemin.read_bytes()).hexdigest(),
         "lecteur": "L1",
         "phase": 1,
         "plan": plan,

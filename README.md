@@ -17,6 +17,7 @@ config_lecture.yaml                   réglages de lecture (annexe D)
 config_local.exemple.yaml             modèle de configuration locale (sans valeurs)
 outils/                               verifier_absence_donnees.py (hook et CI)
 preparation/                          generer_base_synthetique.py (puis préparation, J2)
+suivi/                                chaine.py (vérification des journaux et des exports)
 web/                                  application (TypeScript + Vite)
 tests/                                pytest ; données synthétiques générées à la volée
 engagements/                          empreintes SHA-256 seulement
@@ -56,9 +57,12 @@ mêmes contrôles sur tout l'historique.
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-Les tests web lancent Python pour générer un paquet `.relec` synthétique dans un
-dossier temporaire, hors du dépôt (`outils/generer_paquet_interop.py`). Ils
-prennent l'interpréteur de la variable `PYTHON`, sinon celui de `.venv`.
+Les tests web lancent Python pour générer un paquet `.relec` synthétique et une
+chaîne d'empreintes dans des dossiers temporaires, hors du dépôt
+(`outils/generer_paquet_interop.py`, `outils/generer_chaine_test.py`), puis pour
+revérifier les chaînes et les exports produits par l'application
+(`suivi/chaine.py`). Ils prennent l'interpréteur de la variable `PYTHON`, sinon
+celui de `.venv`.
 
 Tests dans de vrais navigateurs (Playwright ; la CI couvre Chromium, Firefox et
 WebKit) :
@@ -73,6 +77,13 @@ sur le paquet démo synthétique (dossier hors du dépôt) :
 
 ```bash
 cd web && CAPTURES=/chemin/hors/depot npx playwright test --project=chromium captures
+```
+
+Vérifier l'intégrité d'un export (chaîne d'empreintes, empreinte de tête,
+nombre d'entrées, réponses rejouées à partir du journal) :
+
+```bash
+.venv/bin/python suivi/chaine.py export_L1_phase1_bloc03_20270115-1012.json
 ```
 
 Les coefficients des filtres d'affichage (`web/src/signal/filtres_sos.json`) sont

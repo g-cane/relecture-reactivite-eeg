@@ -10,6 +10,7 @@ const RACINE = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..")
 
 export interface VeriteInterop {
   mot_de_passe: string;
+  sha256_paquet: string;
   lecteur: string;
   phase: number;
   plan: unknown[];
@@ -53,6 +54,16 @@ export function lancerPython(script: string, prefixe: string, ...args: string[])
     );
   }
   return dossier;
+}
+
+/** Lance un module Python du dépôt (chemin relatif à la racine) ; renvoie code et sorties. */
+export function executerPython(
+  script: string,
+  ...args: string[]
+): { status: number | null; stdout: string; stderr: string } {
+  const cible = script.startsWith("-") ? script : join(RACINE, script);
+  const r = spawnSync(python(), [cible, ...args], { cwd: RACINE, encoding: "utf-8" });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? String(r.error ?? "") };
 }
 
 export function genererPaquetInterop(): string {

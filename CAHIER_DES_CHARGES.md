@@ -333,23 +333,30 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
 
 ### 6.7 Enregistrement, traçabilité et progression
 
-- **Stockage local** dans IndexedDB, dans une base propre à chaque lecteur et à chaque paquet (`relecture_<code>_<id_paquet>`). Le signal n'y est **jamais** stocké. L'application demande `navigator.storage.persist()` pour que le navigateur n'efface pas la base.
+- **Stockage local** dans IndexedDB, dans une base propre à chaque lecteur et à chaque paquet (`relecture_<code>_<id_paquet>`), avec trois magasins : `journal`, `reponses` et `meta`. Le signal n'y est **jamais** stocké. L'application demande `navigator.storage.persist()` pour que le navigateur n'efface pas la base ; la réponse est consignée. Un paquet ne s'ouvre que dans un seul onglet à la fois.
 - **Ce qui est stocké**
-  - **Profil** et **calibration**.
-  - **Réponses**, une par présentation :
+  - **Profil** et **calibration** (magasin `meta`).
+  - **Réponses**, une par présentation, **toutes en entiers** (aucun nombre à virgule) :
     - identification : `lecteur, phase, bloc, rang, presentation_id, store_id, entrainement` ;
     - réponse et types : `reponse (oui/non/ininterpretable), type_acceleration, type_ralentissement, type_sirpids, type_autre, autre_texte, artefact` ;
-    - temps : `t_affichage, t_validation, duree_active_s`, sans les inactivités de plus de 3 min ;
-    - lecture et réglages : `n_pages_vues, longueur_page_finale, sensibilite_finale, filtres_finaux, rouverte` ;
+    - temps : `t_affichage_ms` et `t_validation_ms` (ms depuis l'époque Unix), `duree_active_ms`, sans les inactivités de plus de 3 min ;
+    - lecture et réglages : `n_pages_vues, longueur_page_finale` (s), `sensibilite_finale` (µV/mm), `filtres_finaux` = `{passe_haut_mHz, passe_bas_mHz, coupe_bande}`, `rouverte` ;
     - traçabilité : `version_app, sha256_paquet`.
-  - **Journal en ajout seul** : chaque action est horodatée (ouverture, navigation, changement de sensibilité, de filtre ou de page, réponse, réouverture, pause, verrouillage). Chaque entrée porte le SHA-256 de l'entrée précédente : c'est une **chaîne d'empreintes**, et toute modification après coup devient détectable.
-- **Sauvegarde** après chaque validation.
-- **Export** `export_<code>_phase<x>_bloc<yy>_<AAAAMMJJ-HHMM>.json`, produit automatiquement en fin de bloc et à la demande.
-  - Il est **cumulatif** : profil, calibration, toutes les réponses et tout le journal, empreinte de tête de la chaîne, version de l'application et SHA-256 du paquet.
+  - **Journal en ajout seul** : chaque action est consignée (ouverture, empreinte du paquet, calibration, affichage d'une présentation, navigation, changement de sensibilité, de filtre ou de page, validation, réouverture, pause et reprise, fin de bloc, export, import, fenêtre étroite, zoom modifié, version différente, verrouillage, quitter).
+    - Entrée : `{n, session, horodatage_ms, t_mono_ms, type, details, empreinte_precedente, empreinte}`. `session` est un identifiant aléatoire tiré à chaque ouverture ; `t_mono_ms` vient de `performance.now()`.
+    - `empreinte` = SHA-256 (hexadécimal) du **JSON canonique** de l'entrée privée de son champ `empreinte` ; la première entrée a pour `empreinte_precedente` 64 zéros. C'est une **chaîne d'empreintes** : toute modification après coup devient détectable.
+    - JSON canonique, identique dans l'application et en Python : `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")`. Clés en lettres ASCII, chiffres et `_` ; nombres entiers seulement.
+    - La chaîne s'ouvre, à chaque session, par une entrée `ouverture` : `lecteur, id_paquet, version_app, commit_app`. Le `sha256_paquet`, calculé en flux (tranches de 4 Mo, dans un Web Worker), est consigné dans une entrée `empreinte_paquet` dès qu'il est connu.
+    - **Les réponses se reconstruisent à partir du seul journal** : chaque entrée `validation` contient la réponse complète, et chaque `reouverture` (Ctrl+Z) son rang. La réponse en vigueur est la dernière validation du rang, sauf si une réouverture l'a suivie.
+- **Sauvegarde** après chaque validation : la réponse et son entrée de journal s'écrivent dans la même transaction.
+- **Reprise** : à l'ouverture, la chaîne locale est vérifiée et rejouée ; elle doit redonner exactement les réponses stockées.
+- **Export** `export_<code>_phase<x>_bloc<yy>_<AAAAMMJJ-HHMM>.json`, produit automatiquement en fin de bloc et à la demande. Le bloc d'entraînement s'exporte sous `bloc00`.
+  - Il est **cumulatif** : `format, version_app, commit_app, exporte_le, id_paquet, lecteur, phase, sha256_paquet, profil, calibration, reponses, n_entrees, empreinte_tete, journal`.
   - Il ne contient **aucune donnée patient** : seulement des identifiants aléatoires et des réponses.
   - Il est envoyé à Grégoire par la messagerie du CHU.
-- **Import d'une sauvegarde** : un export peut être réimporté pour reprendre la lecture sur un autre ordinateur ou dans un autre navigateur. La chaîne est vérifiée à l'import.
-- **Progression visible par le lecteur** : blocs terminés, segments restants, temps estimé.
+- **Import d'une sauvegarde** : un export peut être réimporté pour reprendre la lecture sur un autre ordinateur ou dans un autre navigateur. Il est refusé si la chaîne, `n_entrees`, l'empreinte de tête ou le rejeu des réponses ne concordent pas, s'il ne correspond pas au paquet (`id_paquet`, lecteur, `sha256_paquet`), ou si la base locale n'est ni vide ni un préfixe de la chaîne importée.
+- **Vérification hors de l'application** : `python suivi/chaine.py <export.json> …` applique les mêmes contrôles (chaîne, tête, `n_entrees`, rejeu). `suivi.py` et `lever_aveugle.py` s'appuieront sur ce module.
+- **Progression visible par le lecteur** : blocs terminés, présentations restantes, temps estimé (médiane du temps actif par présentation × présentations restantes).
 - **Progression suivie par Grégoire** : avec `suivi.py`, à partir des exports (§ 7).
 
 ### 6.8 Sécurité dans le navigateur
@@ -425,7 +432,8 @@ relecture-reactivite-eeg/
   - montages : la différence, et la négativité vers le haut ;
   - filtres : écart inférieur à 1 % par rapport aux sorties de `scipy` de référence, générées par la CI ;
   - calibration et sensibilité : une sinusoïde de 10 Hz et 100 µV crête à crête mesure 10 mm (± 0,5 mm) à 10 µV/mm ;
-  - chaîne d'empreintes ;
+  - chaîne d'empreintes : JSON canonique et empreintes identiques à Python, dans les deux sens (test croisé), détection des altérations ;
+  - SHA-256 du paquet en flux, égal à `hashlib` ;
   - règles de validation de la cotation.
 - **Bout à bout (Playwright, avec Chromium, Firefox et WebKit)**
   - charger le paquet démo, puis entraînement, deux blocs complets, export, rechargement et reprise, import d'une sauvegarde ;

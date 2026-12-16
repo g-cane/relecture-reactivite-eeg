@@ -13,7 +13,7 @@ export default defineConfig({
   timeout: 60_000,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? "list" : "line",
-  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "off" },
+  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "off", screenshot: "only-on-failure" },
   webServer: [
     {
       // Page de test d'interopérabilité (hors du build) : serveur de développement.

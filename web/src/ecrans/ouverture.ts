@@ -1,8 +1,14 @@
-// Ouverture d'un paquet (§ 6.1) : sélecteur de fichier et mot de passe, jamais stocké.
+// Ouverture d'un paquet (§ 6.1) : sélecteur de fichier et mot de passe, jamais
+// stocké ; sauvegarde à importer, facultative (§ 6.7).
 import { el } from "../dom";
 import { ErreurPaquet, ouvrirPaquet, type Paquet } from "../relec/paquet";
 
-export function ecranOuverture(surOuvert: (p: Paquet, fichier: File) => void): HTMLElement {
+/** Erreur dont le message s'affiche tel quel sur l'écran d'ouverture. */
+export class ErreurOuverture extends Error {}
+
+export function ecranOuverture(
+  surOuvert: (p: Paquet, fichier: File, sauvegarde: File | null) => Promise<void>,
+): HTMLElement {
   const fichier = el("input", { type: "file", accept: ".relec", id: "fichier-paquet" });
   const mdp = el("input", {
     type: "password",
@@ -10,6 +16,12 @@ export function ecranOuverture(surOuvert: (p: Paquet, fichier: File) => void): H
     autocomplete: "off",
     spellcheck: false,
     "aria-describedby": "aide-mdp",
+  });
+  const sauvegarde = el("input", {
+    type: "file",
+    accept: ".json,application/json",
+    id: "fichier-sauvegarde",
+    "aria-describedby": "aide-sauvegarde",
   });
   const message = el("p", { class: "message", role: "alert" });
   const ouvrir = el("button", { type: "submit" }, "Ouvrir");
@@ -27,6 +39,19 @@ export function ecranOuverture(surOuvert: (p: Paquet, fichier: File) => void): H
       "16 caractères ; majuscules ou minuscules ; tirets et espaces facultatifs. " +
         "Le mot de passe n'est jamais enregistré.",
     ),
+    el(
+      "details",
+      { class: "import" },
+      el("summary", {}, "Reprendre sur un autre ordinateur ou un autre navigateur"),
+      el("label", { for: "fichier-sauvegarde" }, "Dernier export (.json), facultatif"),
+      sauvegarde,
+      el(
+        "p",
+        { id: "aide-sauvegarde", class: "aide" },
+        "Choisissez le dernier fichier d'export de ce paquet : la lecture reprendra là où " +
+          "il s'arrête. Sans fichier, la lecture reprend d'après ce navigateur.",
+      ),
+    ),
     ouvrir,
     message,
   );
@@ -42,11 +67,13 @@ export function ecranOuverture(surOuvert: (p: Paquet, fichier: File) => void): H
     try {
       const p = await ouvrirPaquet(f, mdp.value);
       mdp.value = "";
+      await surOuvert(p, f, sauvegarde.files?.[0] ?? null);
       message.textContent = "";
-      surOuvert(p, f);
     } catch (err) {
       message.textContent =
-        err instanceof ErreurPaquet ? err.message : "Ouverture impossible : paquet illisible.";
+        err instanceof ErreurPaquet || err instanceof ErreurOuverture
+          ? err.message
+          : "Ouverture impossible : paquet illisible.";
     } finally {
       ouvrir.disabled = false;
     }

@@ -6,8 +6,10 @@ import { surveillerZoom } from "./signal/calibration";
 import "./style.css";
 
 const racine = document.getElementById("app") as HTMLElement;
-surveillerLargeur();
-surveillerZoom(() => {
+const application = new Application(racine);
+surveillerLargeur((largeur, etroite) => application.largeurFenetre(largeur, etroite));
+surveillerZoom((dpr) => {
+  application.zoomModifie(dpr);
   racine.prepend(
     el(
       "div",
@@ -16,4 +18,4 @@ surveillerZoom(() => {
     ),
   );
 });
-new Application(racine).demarrer();
+application.demarrer();

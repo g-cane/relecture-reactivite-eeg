@@ -11,6 +11,7 @@ Usage : python outils/generer_paquet_demo.py <dossier> [--mot-de-passe XXXX-XXXX
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from dataclasses import dataclass
@@ -187,7 +188,9 @@ def generer(dossier: Path, mot_de_passe: str = MOT_DE_PASSE_DEMO) -> dict:
         store_ids=list(segments),
         segment=segments.__getitem__,
     )
-    return {"chemin": resume.chemin, "plan": plan, "n_total": n_total}
+    sha = hashlib.sha256(resume.chemin.read_bytes()).hexdigest()
+    (dossier / (NOM_PAQUET + ".sha256")).write_text(f"{sha}  {NOM_PAQUET}\n", encoding="utf-8")
+    return {"chemin": resume.chemin, "plan": plan, "n_total": n_total, "sha256": sha}
 
 
 def main(argv: list[str] | None = None) -> int:

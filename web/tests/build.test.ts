@@ -49,6 +49,16 @@ describe("build", () => {
     }
   });
 
+  it("embarque le worker du SHA-256 et le commit du code construit", () => {
+    const noms = fichiers(sortie).map((f) => relative(sortie, f));
+    expect(noms.some((n) => /^assets\/sha256\.worker-[\w-]+\.js$/.test(n))).toBe(true);
+    const js = fichiers(sortie)
+      .filter((f) => f.endsWith(".js"))
+      .map((f) => readFileSync(f, "utf-8"))
+      .join("\n");
+    expect(js).toMatch(/["`](?:[0-9a-f]{40}|inconnu)["`]/);
+  });
+
   it("ne contient ni page de test ni carte de sources", () => {
     const noms = fichiers(sortie).map((f) => relative(sortie, f));
     expect(noms.some((n) => n.includes("navigateur") || n.endsWith(".map"))).toBe(false);

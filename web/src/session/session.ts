@@ -1,11 +1,30 @@
 // Déroulement de la lecture (§ 6.5) : ordre du plan, enregistrement des réponses,
 // fins de bloc, réouverture de la dernière cotation (une fois, et jamais après
-// l'écran de fin de bloc). Le stockage durable arrive à l'étape 3.
+// l'écran de fin de bloc). L'état se reconstruit en rejouant le journal.
 import type { Reponse } from "../cotation/regles";
+import type { Entree } from "../journal/chaine";
 import type { Index, LignePlan } from "../relec/paquet";
 import type { ReglageFiltres } from "../signal/filtres";
 
-/** Une réponse, avec les champs du § 6.7. */
+/** Filtres en entiers (mHz) : aucun nombre à virgule dans ce qui est haché. */
+export interface FiltresEnregistres {
+  passe_haut_mHz: number;
+  passe_bas_mHz: number;
+  coupe_bande: boolean;
+}
+
+export function filtresEnregistres(f: ReglageFiltres): FiltresEnregistres {
+  return {
+    passe_haut_mHz: Math.round(f.passeHautHz * 1000),
+    passe_bas_mHz: Math.round(f.passeBasHz * 1000),
+    coupe_bande: f.coupeBande,
+  };
+}
+
+/**
+ * Une réponse, avec les champs du § 6.7, toute en entiers : instants en ms depuis
+ * l'époque Unix, durée active en ms, page en s, sensibilité en µV/mm.
+ */
 export interface ReponseEnregistree {
   lecteur: string;
   phase: number;
@@ -21,13 +40,13 @@ export interface ReponseEnregistree {
   type_autre: boolean;
   autre_texte: string;
   artefact: boolean;
-  t_affichage: string;
-  t_validation: string;
-  duree_active_s: number;
+  t_affichage_ms: number;
+  t_validation_ms: number;
+  duree_active_ms: number;
   n_pages_vues: number;
   longueur_page_finale: number;
   sensibilite_finale: number;
-  filtres_finaux: ReglageFiltres;
+  filtres_finaux: FiltresEnregistres;
   rouverte: boolean;
   version_app: string;
   sha256_paquet: string;
@@ -46,11 +65,36 @@ export class Session {
   #rouvert: number | null = null;
   /** Dernière réponse validée, si elle peut encore être rouverte. */
   #rouvrable: number | null = null;
+  #precedente: ReponseEnregistree | null = null;
 
   constructor(index: Index, reponses: readonly ReponseEnregistree[] = []) {
     this.index = index;
     this.plan = [...index.plan].sort((a, b) => a.rang - b.rang);
     for (const r of reponses) this.#reponses.set(r.rang, r);
+  }
+
+  /**
+   * Reconstruit l'état (réponses, réouverture en cours, dernière cotation rouvrable)
+   * en rejouant les validations et réouvertures du journal. Lève une erreur si le
+   * journal ne suit pas l'ordre du plan.
+   */
+  static depuisJournal(index: Index, entrees: readonly Entree[]): Session {
+    const s = new Session(index);
+    for (const e of entrees) {
+      if (e.type === "validation") s.enregistrer(e.details.reponse as ReponseEnregistree);
+      else if (e.type === "reouverture") {
+        const rang = e.details.rang as number;
+        if (s.#rouvrable !== rang || s.rouvrir() === null) {
+          throw new Error("réouverture incohérente dans le journal");
+        }
+      }
+    }
+    return s;
+  }
+
+  /** Réponse rouverte et pas encore recotée (pour recharger le panneau). */
+  get precedenteRouverte(): ReponseEnregistree | null {
+    return this.#precedente;
   }
 
   get reponses(): ReponseEnregistree[] {
@@ -83,6 +127,18 @@ export class Session {
     return this.#reponses.size;
   }
 
+  /** Blocs (hors entraînement) dont toutes les présentations sont cotées. */
+  get blocsTermines(): number {
+    const blocs = new Set(this.plan.filter((l) => !l.entrainement).map((l) => l.bloc));
+    return [...blocs].filter((b) =>
+      this.plan.filter((l) => l.bloc === b).every((l) => this.#reponses.has(l.rang)),
+    ).length;
+  }
+
+  get nRestantes(): number {
+    return this.plan.length - this.#reponses.size;
+  }
+
   #finDeBloc(l: LignePlan): boolean {
     return this.memeBloc(l).every((x) => this.#reponses.has(x.rang));
   }
@@ -93,6 +149,7 @@ export class Session {
     const etaitRouverte = this.#rouvert !== null;
     this.#reponses.set(r.rang, r);
     this.#rouvert = null;
+    this.#precedente = null;
     const finBloc = this.#finDeBloc(l);
     this.#rouvrable = etaitRouverte || finBloc ? null : r.rang;
     return { finBloc, finPlan: this.courante === null };
@@ -110,6 +167,7 @@ export class Session {
     this.#reponses.delete(rang);
     this.#rouvert = rang;
     this.#rouvrable = null;
+    this.#precedente = r;
     return r;
   }
 }
