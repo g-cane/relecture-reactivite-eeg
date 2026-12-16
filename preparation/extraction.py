@@ -145,8 +145,12 @@ def ecrire_cache(
     n_total: int,
 ) -> None:
     """``presentations`` : store_id, presentation_id, segment_id (aucune catégorie)."""
+    frequences = {float(s.fs) for s in extraits.values()}
+    if len(frequences) > 1:
+        raise ValueError("segments à des fréquences différentes")
+    fs = frequences.pop() if frequences else 256.0
     with h5py.File(chemin, "w", track_order=True) as f:
-        f.attrs["fs"] = 256.0
+        f.attrs["fs"] = fs
         f.attrs["n_total"] = n_total
         g = f.create_group("segments", track_order=True)
         for seg_id in sorted(extraits):

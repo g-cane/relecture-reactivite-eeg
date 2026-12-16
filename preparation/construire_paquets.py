@@ -32,7 +32,7 @@ import pandas as pd
 
 from outils.verifier_absence_donnees import masquer
 from preparation import relec
-from preparation.config import RACINE_DEPOT, ErreurConfig, lire_config
+from preparation.config import RACINE_DEPOT, ErreurConfig, dans_le_depot, lire_config
 from preparation.extraction import quantifier
 from preparation.preparer_segments import (
     VERSION_CODE,
@@ -155,6 +155,17 @@ class Cache:
     def fermer(self) -> None:
         self._f.close()
 
+    def ids_segments(self) -> list[str]:
+        return list(self._f["segments"])
+
+    def attributs(self, seg_id: str) -> dict:
+        d = self._f["segments"][seg_id]
+        return {
+            "i_t0": int(d.attrs["i_t0"]),
+            "duree_stim_s": float(d.attrs["duree_stim_s"]),
+            "n_utile": int(d.attrs["n_utile"]),
+        }
+
     def brut(self, store_id: str) -> tuple[np.ndarray, list[str], dict]:
         d = self._f["segments"][self.segment_de[store_id]]
         attrs = {k: d.attrs[k] for k in ("i_t0", "duree_stim_s", "n_utile")}
@@ -180,6 +191,32 @@ class Cache:
             n_utile=n,
             fs=self.fs,
         )
+
+
+def compatibilite_lecture(cache: Cache, lecture: dict) -> list[str]:
+    """Écarts entre ``config_lecture.yaml``, lu maintenant, et le cache extrait à la préparation.
+
+    La fréquence doit être la même, et chaque segment doit couvrir la fenêtre affichée
+    plus la marge de filtrage, avant le début et après la fin de la stimulation.
+    """
+    fs = float(lecture["fs_cible_Hz"])
+    if abs(cache.fs - fs) > 1e-9:
+        return [f"fs_cible_Hz ({fs:g}) différent de celui du cache ({cache.fs:g})"]
+    avant_min = -float(lecture["fenetre_affichee_s"][0]) + float(lecture["marge_filtre_s"])
+    apres_min = float(lecture["fenetre_affichee_s"][1]) + float(lecture["marge_filtre_s"])
+    n_courts = 0
+    for seg_id in cache.ids_segments():
+        a = cache.attributs(seg_id)
+        avant = a["i_t0"] / fs
+        apres = (a["n_utile"] - a["i_t0"]) / fs - a["duree_stim_s"]
+        if avant < avant_min - 2 / fs or apres < apres_min - 2 / fs:
+            n_courts += 1
+    if n_courts:
+        return [
+            f"{n_courts} segment(s) du cache ne couvrent pas la fenêtre affichée plus la marge "
+            "de filtrage de config_lecture.yaml"
+        ]
+    return []
 
 
 def lire_plan(chemin: Path) -> list[dict]:
@@ -262,6 +299,21 @@ def construire(config, dossier_engagements: Path, forcer: bool = False) -> dict:
     secret = config.dossier_secret
     engagements = verifier_entrees(secret, dossier_engagements)
     dossier_paquets = secret / "paquets"
+    if dans_le_depot(dossier_paquets):
+        raise ErreurPaquets("le dossier des paquets est dans le dépôt git : refus.")
+    lecture = config.lecture
+    incompatibles = []
+    for phase in PHASES:
+        cache = Cache(secret / f"cache_signaux_phase{phase}.h5", 1.0)
+        try:
+            incompatibles += [f"phase {phase} : {e}" for e in compatibilite_lecture(cache, lecture)]
+        finally:
+            cache.fermer()
+    if incompatibles:
+        raise ErreurPaquets(
+            "config_lecture.yaml est incompatible avec le cache de la préparation : refus.\n"
+            + "\n".join(f"  - {e}" for e in incompatibles)
+        )
     existants = sorted(dossier_paquets.glob("*.relec")) if dossier_paquets.is_dir() else []
     f_mdp = secret / NOM_MOTS_DE_PASSE
     if (existants or f_mdp.exists()) and not forcer:
@@ -273,7 +325,6 @@ def construire(config, dossier_engagements: Path, forcer: bool = False) -> dict:
     for f in existants:
         f.unlink()
 
-    lecture = config.lecture
     resolution = float(lecture["quantification"]["resolution_max_uV"])
     version = version_app()
     mots_de_passe: dict[str, str] = {}
@@ -380,7 +431,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {nom} : {res.taille_octets / 1e6:.0f} Mo")
     print("Déchiffrement d'essai et contrôles : conformes.")
     print(f"Mots de passe : {NOM_MOTS_DE_PASSE} (dossier secret) ; rien n'est affiché ici.")
-    print("Engagements complétés : committez engagements/ avant la distribution de la phase 1.")
+    print(
+        "Engagements complétés. Ne les committez qu'à la construction définitive : "
+        "les deux phases ensemble, avant la distribution de la phase 1."
+    )
     return 0
 
 

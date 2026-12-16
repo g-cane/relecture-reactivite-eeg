@@ -163,12 +163,40 @@ def test_refus_si_paquets_existants(construits):
 
 
 def test_forcer_donne_de_nouveaux_mots_de_passe(prep, tmp_path):
+    """Relance plus tard : aucun nouveau tirage ; clé, plans et caches repris tels quels."""
     d = _copie(prep, tmp_path)
+    entrees = ["cle_segments.csv", "graine.txt", "journal_preparation.txt"] + [
+        f"{f}_phase{ph}.{ext}"
+        for ph in (1, 2)
+        for f, ext in (("plan_L1", "csv"), ("plan_L2", "csv"), ("cache_signaux", "h5"))
+    ]
+
+    def empreintes():
+        return {n: cp.sha256_fichier(d["secret"] / n) for n in entrees}
+
+    def plans():
+        mdp = _mots_de_passe(d["secret"])
+        return {
+            n: relec.ouvrir_paquet(d["secret"] / "paquets" / n, mdp[n]).index["plan"] for n in NOMS
+        }
+
+    def engagements_tirage():
+        sortie = {}
+        for ph in (1, 2):
+            e = json.loads((d["engagements"] / f"phase{ph}.json").read_text(encoding="utf-8"))
+            sortie[ph] = {k: v for k, v in e["sha256"].items() if not k.startswith("paquet_")}
+        return sortie
+
+    e0, t0 = empreintes(), engagements_tirage()
     assert _lancer(d) == 0
-    avant = _mots_de_passe(d["secret"])
+    avant, plans_avant = _mots_de_passe(d["secret"]), plans()
+    assert _lancer(d) == 2  # sans --forcer : refus
     assert _lancer(d, "--forcer") == 0
     apres = _mots_de_passe(d["secret"])
     assert set(avant.values()).isdisjoint(apres.values())
+    assert empreintes() == e0
+    assert engagements_tirage() == t0
+    assert plans() == plans_avant
 
 
 @pytest.mark.parametrize(
@@ -202,3 +230,57 @@ def test_motifs_interdits():
     assert "heure" in cp.motifs_interdits("à 14:05")
     assert "nom de fichier EDF" in cp.motifs_interdits("abc.EDF")
     assert cp.motifs_interdits(json.dumps({"rang": 12, "bloc": 3, "store_id": "ab23cd45ef"})) == []
+
+
+def test_config_lecture_lue_a_la_construction(construits):
+    """version_app_attendue et config_lecture viennent de l'état du dépôt au moment de la
+    construction (web/package.json et config_lecture.yaml), pas d'une copie figée."""
+    from preparation.config import charger_lecture
+
+    mdp = _mots_de_passe(construits["secret"])
+    nom = cp.nom_paquet("L1", 1)
+    p = relec.ouvrir_paquet(construits["secret"] / "paquets" / nom, mdp[nom])
+    assert p.index["version_app_attendue"] == cp.version_app()
+    assert p.index["config_lecture"] == charger_lecture()
+
+
+def _config_modifiee(d: dict, **lecture) -> object:
+    import dataclasses
+
+    config = lire_config(d["config"])
+    return dataclasses.replace(config, lecture={**config.lecture, **lecture})
+
+
+def test_reconstruction_avec_reglages_d_affichage_modifies(prep, tmp_path):
+    """Un réglage d'affichage changé après la préparation est accepté et embarqué."""
+    d = _copie(prep, tmp_path)
+    config = _config_modifiee(d, page_s={"defaut": 30, "alternatives": [10]})
+    r = cp.construire(config, d["engagements"])
+    assert r["ecarts"] == []
+    mdp = _mots_de_passe(d["secret"])
+    nom = cp.nom_paquet("L2", 2)
+    p = relec.ouvrir_paquet(d["secret"] / "paquets" / nom, mdp[nom])
+    assert p.index["config_lecture"]["page_s"]["defaut"] == 30
+
+
+@pytest.mark.parametrize(
+    "lecture",
+    [
+        {"fs_cible_Hz": 512},
+        {"fenetre_affichee_s": [-60, 40]},
+        {"fenetre_affichee_s": [-40, 60]},
+        {"marge_filtre_s": 20},
+    ],
+)
+def test_reglages_incompatibles_avec_le_cache_refuses(prep, tmp_path, lecture):
+    d = _copie(prep, tmp_path)
+    with pytest.raises(cp.ErreurPaquets, match="incompatible avec le cache"):
+        cp.construire(_config_modifiee(d, **lecture), d["engagements"])
+    assert not (d["secret"] / "paquets").exists()
+    assert not (d["secret"] / cp.NOM_MOTS_DE_PASSE).exists()
+
+
+def test_fenetre_plus_courte_acceptee(prep, tmp_path):
+    d = _copie(prep, tmp_path)
+    config = _config_modifiee(d, fenetre_affichee_s=[-30, 30])
+    assert cp.construire(config, d["engagements"])["ecarts"] == []
