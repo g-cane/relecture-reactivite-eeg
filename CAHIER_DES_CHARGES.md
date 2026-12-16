@@ -361,7 +361,7 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
   - Il ne contient **aucune donnée patient** : seulement des identifiants aléatoires et des réponses.
   - Il est envoyé à Grégoire par la messagerie du CHU.
 - **Import d'une sauvegarde** : un export peut être réimporté pour reprendre la lecture sur un autre ordinateur ou dans un autre navigateur. Le profil le suit ; la calibration, propre à l'écran, est refaite. Il est refusé si la chaîne, `n_entrees`, l'empreinte de tête ou le rejeu des réponses ne concordent pas, s'il ne correspond pas au paquet (`id_paquet`, lecteur, `sha256_paquet`), ou si la base locale n'est ni vide ni un préfixe de la chaîne importée.
-- **Vérification hors de l'application** : `python suivi/chaine.py <export.json> …` applique les mêmes contrôles (chaîne, tête, `n_entrees`, rejeu). `suivi.py` et `lever_aveugle.py` s'appuieront sur ce module.
+- **Vérification hors de l'application** : `python suivi/chaine.py <export.json> …` applique les mêmes contrôles (chaîne, tête, `n_entrees`, rejeu). Avec plusieurs exports d'un même lecteur et d'un même paquet, il vérifie aussi que chacun prolonge le précédent (rangés par nombre d'entrées). `suivi.py` et `lever_aveugle.py` s'appuieront sur ce module.
 - **Progression visible par le lecteur** : blocs terminés, présentations restantes, temps estimé (médiane du temps actif par présentation × présentations restantes).
 - **Progression suivie par Grégoire** : avec `suivi.py`, à partir des exports (§ 7).
 
@@ -442,7 +442,7 @@ relecture-reactivite-eeg/
   - SHA-256 du paquet en flux, égal à `hashlib` ;
   - règles de validation de la cotation.
 - **Bout à bout (Playwright, avec Chromium, Firefox et WebKit)**
-  - charger le paquet démo, puis entraînement, deux blocs complets, export, rechargement et reprise, import d'une sauvegarde ;
+  - parcours complet (`bout_en_bout.spec.ts`) : charger le paquet démo depuis le site, première utilisation, entraînement, deux blocs complets avec leurs exports, verrouillage en plein bloc puis déverrouillage avec reprise exacte, rechargement et reprise, import d'une sauvegarde dans un navigateur vierge ; puis tous les exports revérifiés par `suivi/chaine.py` (chaînes intactes, chaque export prolongeant le précédent, réponses égales au rejeu du journal) ;
   - parcours à la souris seule, puis au clavier seul, en AZERTY et en QWERTY ;
   - verrouillage après inactivité ;
   - mode consensus.

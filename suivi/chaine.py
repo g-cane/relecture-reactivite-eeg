@@ -9,7 +9,10 @@ Mêmes règles que l'application (``web/src/journal/canonique.ts`` et ``chaine.t
   de son champ ``empreinte`` ; la première entrée a pour ``empreinte_precedente``
   64 zéros ;
 - les réponses se reconstruisent à partir du seul journal : la dernière
-  ``validation`` de chaque rang, sauf si une ``reouverture`` l'a suivie.
+  ``validation`` de chaque rang, sauf si une ``reouverture`` l'a suivie ;
+- les exports sont cumulatifs : parmi plusieurs exports d'un même lecteur et d'un
+  même paquet, rangés par nombre d'entrées, chacun prolonge le précédent (son
+  journal commence par tout le journal du précédent).
 
 Usage : python suivi/chaine.py <fichier.json> [...]
 (un export, ou une liste d'entrées du journal ; code de sortie 1 si une erreur est trouvée)
@@ -21,6 +24,7 @@ import hashlib
 import json
 import re
 import sys
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -170,9 +174,36 @@ def verifier_export(export: Mapping[str, Any]) -> list[str]:
     return erreurs
 
 
+def verifier_suite(exports: Sequence[tuple[str, Mapping[str, Any]]]) -> dict[tuple, list[str]]:
+    """Exports nommés, regroupés par (lecteur, id_paquet) : dans chaque groupe,
+    rangé par nombre d'entrées puis date d'export, chaque export prolonge le
+    précédent. Renvoie, pour chaque groupe d'au moins deux exports, ses erreurs."""
+    groupes: dict[tuple, list[tuple[str, Mapping[str, Any]]]] = {}
+    for nom, x in exports:
+        groupes.setdefault((x.get("lecteur"), x.get("id_paquet")), []).append((nom, x))
+    resultats: dict[tuple, list[str]] = {}
+    for cle, membres in groupes.items():
+        if len(membres) < 2:
+            continue
+        membres.sort(key=lambda m: (len(m[1].get("journal") or []), str(m[1].get("exporte_le"))))
+        erreurs: list[str] = []
+        for (nom_a, a), (nom_b, b) in zip(membres, membres[1:], strict=False):
+            ja, jb = a.get("journal") or [], b.get("journal") or []
+            if list(jb[: len(ja)]) != list(ja):
+                erreurs.append(f"{nom_b} ne prolonge pas {nom_a}")
+            if a.get("sha256_paquet") != b.get("sha256_paquet"):
+                erreurs.append(f"{nom_b} et {nom_a} : sha256_paquet différents")
+        resultats[cle] = erreurs
+    return resultats
+
+
+def lire(chemin: Path) -> Any:
+    return json.loads(Path(chemin).read_text(encoding="utf-8"))
+
+
 def verifier_fichier(chemin: Path) -> list[str]:
     try:
-        contenu = json.loads(Path(chemin).read_text(encoding="utf-8"))
+        contenu = lire(chemin)
     except (OSError, ValueError) as e:
         return [f"illisible : {e}"]
     if isinstance(contenu, list):
@@ -188,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         print("usage : python suivi/chaine.py <fichier.json> [...]", file=sys.stderr)
         return 2
     code = 0
+    exports: list[tuple[str, Mapping[str, Any]]] = []
     for f in fichiers:
         erreurs = verifier_fichier(Path(f))
         nom = Path(f).name
@@ -198,6 +230,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - {e}")
         else:
             print(f"{nom} : intègre")
+            contenu = lire(Path(f))
+            if isinstance(contenu, dict):
+                exports.append((nom, contenu))
+    effectifs = Counter((x.get("lecteur"), x.get("id_paquet")) for _, x in exports)
+    for cle, erreurs in verifier_suite(exports).items():
+        suite = f"suite {cle[0]}, paquet {cle[1]}"
+        if erreurs:
+            code = 1
+            print(f"{suite} : {len(erreurs)} erreur(s)")
+            for e in erreurs:
+                print(f"  - {e}")
+        else:
+            print(f"{suite} : {effectifs[cle]} exports, chacun prolonge le précédent")
     return code
 
 

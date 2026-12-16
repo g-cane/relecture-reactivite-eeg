@@ -83,7 +83,9 @@ cd web && CAPTURES=/chemin/hors/depot npx playwright test --project=chromium cap
 ```
 
 Vérifier l'intégrité d'un export (chaîne d'empreintes, empreinte de tête,
-nombre d'entrées, réponses rejouées à partir du journal) :
+nombre d'entrées, réponses rejouées à partir du journal) ; avec plusieurs
+exports d'un même lecteur, le script vérifie aussi que chacun prolonge le
+précédent :
 
 ```bash
 .venv/bin/python suivi/chaine.py export_L1_phase1_bloc03_20270115-1012.json

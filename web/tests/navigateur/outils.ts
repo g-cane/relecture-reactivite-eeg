@@ -57,3 +57,26 @@ export async function ouvrirDemo(
   await premiereUtilisation(page, code);
   await expect(page.locator(".zone-trace canvas")).toBeVisible();
 }
+
+/** Types des entrées du journal écrites dans IndexedDB (base relecture_*). */
+export function journalStocke(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const bases = await indexedDB.databases();
+    const nom = bases
+      .map((b) => b.name ?? "")
+      .find((n) => n.startsWith("relecture_") && !n.startsWith("relecture_lecteur_"));
+    if (!nom) return [];
+    const db = await new Promise<IDBDatabase>((ok, ko) => {
+      const r = indexedDB.open(nom);
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+    const entrees = await new Promise<{ type: string }[]>((ok, ko) => {
+      const r = db.transaction("journal").objectStore("journal").getAll();
+      r.onsuccess = () => ok(r.result as { type: string }[]);
+      r.onerror = () => ko(r.error);
+    });
+    db.close();
+    return entrees.map((e) => e.type);
+  });
+}

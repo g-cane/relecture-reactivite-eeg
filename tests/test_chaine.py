@@ -129,6 +129,37 @@ def test_ligne_de_commande(tmp_path, capsys):
     assert chaine.main([]) == 2
 
 
+def test_suite_d_exports(tmp_path, capsys):
+    j = _journal()
+    exports = [(f"e{k}.json", _export(j[:k])) for k in (len(j) - 4, len(j) - 2, len(j))]
+    assert chaine.verifier_suite(exports) == {("L1", "ab12"): []}
+    # L'ordre des fichiers n'importe pas ; un export retéléchargé (identique) passe.
+    assert chaine.verifier_suite([exports[2], exports[0], exports[1], exports[1]]) == {
+        ("L1", "ab12"): []
+    }
+    # Un export isolé, ou d'un autre paquet, ne forme pas de suite.
+    autre = {**_export(j), "id_paquet": "cd34"}
+    assert chaine.verifier_suite([exports[0], ("x.json", autre)]) == {}
+
+    # Une branche divergente : chaîne intègre, mais elle ne prolonge pas la plus courte.
+    divergent = copy.deepcopy(j[: len(j) - 2])
+    divergent[-1]["details"] = {**divergent[-1]["details"], "marque": 1}
+    divergent = _resceller(divergent)
+    x = _export(divergent)
+    assert chaine.verifier_export(x) == []
+    erreurs = chaine.verifier_suite([exports[0], ("div.json", x), exports[2]])[("L1", "ab12")]
+    assert any("ne prolonge pas" in e for e in erreurs)
+
+    chemins = []
+    for nom, e in [*exports, ("div.json", x)]:
+        (tmp_path / nom).write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        chemins.append(str(tmp_path / nom))
+    assert chaine.main(chemins[:3]) == 0
+    assert "3 exports, chacun prolonge le précédent" in capsys.readouterr().out
+    assert chaine.main(chemins) == 1
+    assert "ne prolonge pas" in capsys.readouterr().out
+
+
 def test_generateur_hors_depot(tmp_path):
     from preparation.config import RACINE_DEPOT
 

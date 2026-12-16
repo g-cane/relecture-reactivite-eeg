@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Download, expect, type Page, test } from "@playwright/test";
 import { executerPython } from "../outils/paquet_interop";
-import { MOT_DE_PASSE_DEMO, ouvrirDemo, paquetDemo, surveillerReseau } from "./outils";
+import { journalStocke, MOT_DE_PASSE_DEMO, ouvrirDemo, paquetDemo, surveillerReseau } from "./outils";
 
 test.use({ viewport: { width: 1366, height: 768 } });
 
@@ -52,29 +52,6 @@ async function coterNon(page: Page): Promise<void> {
   await expect
     .poll(async () => (await page.locator(".fin-bloc").count()) > 0 || ![null, avant].includes(await lire()))
     .toBe(true);
-}
-
-/** Types des entrées du journal écrites dans IndexedDB (base relecture_*). */
-function journalStocke(page: Page): Promise<string[]> {
-  return page.evaluate(async () => {
-    const bases = await indexedDB.databases();
-    const nom = bases
-      .map((b) => b.name ?? "")
-      .find((n) => n.startsWith("relecture_") && !n.startsWith("relecture_lecteur_"));
-    if (!nom) return [];
-    const db = await new Promise<IDBDatabase>((ok, ko) => {
-      const r = indexedDB.open(nom);
-      r.onsuccess = () => ok(r.result);
-      r.onerror = () => ko(r.error);
-    });
-    const entrees = await new Promise<{ type: string }[]>((ok, ko) => {
-      const r = db.transaction("journal").objectStore("journal").getAll();
-      r.onsuccess = () => ok(r.result as { type: string }[]);
-      r.onerror = () => ko(r.error);
-    });
-    db.close();
-    return entrees.map((e) => e.type);
-  });
 }
 
 const shaHashlib = () => readFileSync(`${paquetDemo()}.sha256`, "utf-8").split(/\s+/)[0];
