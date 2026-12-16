@@ -56,6 +56,17 @@ mêmes contrôles sur tout l'historique.
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
+Les tests web lancent Python pour générer un paquet `.relec` synthétique dans un
+dossier temporaire, hors du dépôt (`outils/generer_paquet_interop.py`). Ils
+prennent l'interpréteur de la variable `PYTHON`, sinon celui de `.venv`.
+
+Tests dans de vrais navigateurs (Playwright ; la CI couvre Chromium, Firefox et
+WebKit) :
+
+```bash
+cd web && npx playwright test --project=chromium
+```
+
 ## Base synthétique
 
 Pour essayer les scripts sans aucune donnée réelle (dossier **hors du dépôt**,
@@ -69,7 +80,7 @@ Elle contient des EDF synthétiques, les tables du pipeline avec les colonnes
 attendues, un `config_local.yaml` de test (paramètres arbitraires) et la vérité
 de terrain du générateur.
 
-## Préparation des segments (jalon J2)
+## Préparation des segments et des paquets (jalons J2 et J3)
 
 Tout se fait sur la machine de Grégoire ; les sorties vont dans le dossier
 secret indiqué par `config_local.yaml` (hors du dépôt).
@@ -94,6 +105,22 @@ secret indiqué par `config_local.yaml` (hors du dépôt).
    lancement. Un second lancement est refusé sans `--forcer`. Si tous les
    contrôles sont conformes, `engagements/phase1.json` et `phase2.json` sont
    écrits (empreintes seulement) : relire `rapport_preparation.md` dans le
-   dossier secret, puis committer `engagements/` avant toute distribution.
+   dossier secret.
+
+3. Construire les paquets chiffrés des deux phases (aucun nouveau tirage) :
+
+   ```bash
+   .venv/bin/python preparation/construire_paquets.py
+   ```
+
+   Le script vérifie d'abord que la clé, les plans et les caches ont les
+   SHA-256 du journal de préparation et des engagements, et refuse en cas
+   d'écart. Il écrit `paquets/*.relec`, `mots_de_passe.txt` et
+   `journal_paquets.txt` dans le dossier secret, puis ajoute les SHA-256 des
+   paquets à `engagements/`. Aucun mot de passe ne s'affiche en console. Un
+   second lancement est refusé sans `--forcer`.
+
+4. Committer `engagements/` (les deux phases ensemble, une seule fois) avant
+   de distribuer les paquets de phase 1.
 
 Sur la base synthétique, ajouter `--config /chemin/hors/depot/base/config_local.yaml`.

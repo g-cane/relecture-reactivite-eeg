@@ -39,7 +39,7 @@ Cahier des charges pour Claude Code, **version 4, édition publique, du 13 déce
 4. **Chiffrement.**
    - Chaque paquet est chiffré en AES-256-GCM.
    - La clé est dérivée du mot de passe par PBKDF2-HMAC-SHA-256 avec 600 000 itérations et un sel aléatoire de 16 octets.
-   - Il y a un mot de passe par relecteur et par phase, transmis par un **autre canal** que le paquet.
+   - Il y a un mot de passe par relecteur et par phase, transmis par un **autre canal** que le paquet. Il compte 16 caractères tirés d'un alphabet de 32 symboles sans ambiguïté (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ` : ni 0, O, 1, l ni I), affichés en 4 groupes de 4 (`XXXX-XXXX-XXXX-XXXX`).
    - Le déchiffrement se fait dans le navigateur, en mémoire seulement. **Aucun signal en clair n'est jamais stocké** dans le navigateur (ni IndexedDB, ni localStorage, ni cache).
 5. **Aucune donnée ne transite par le réseau.**
    - Le site ne télécharge que son propre code ; le paquet est lu localement, par un sélecteur de fichier.
@@ -48,7 +48,7 @@ Cahier des charges pour Claude Code, **version 4, édition publique, du 13 déce
 6. **Reproductibilité et engagement.**
    - La graine du tirage est **secrète** jusqu'à la levée d'aveugle. Elle est rangée dans le dossier secret et publiée ensuite.
    - Les plans sont générés **une fois**, avant toute lecture.
-   - Les **empreintes SHA-256** de la clé, des plans et des paquets sont committées dans `engagements/` avant la première lecture. Elles prouvent, horodatage git à l'appui, que l'allocation était figée, sans rien en révéler.
+   - Les **empreintes SHA-256** de la clé, des plans et des paquets des deux phases sont committées dans `engagements/`, en un seul commit, avant la distribution des paquets de phase 1. Elles prouvent, horodatage git à l'appui, que l'allocation était figée, sans rien en révéler.
    - La version de l'application est gelée par un tag.
    - Chaque réponse enregistre la version de l'application et l'empreinte du paquet.
 7. **Pas de levée d'aveugle dans l'application.** Elle passe par un script séparé, sur le PC de Grégoire.
@@ -66,7 +66,8 @@ PC DE GRÉGOIRE (hors dépôt)            GITHUB (code seulement)        POSTE D
 EDF + sorties du pipeline
    │
    ▼
-preparer_segments.py ──► paquets chiffrés .relec ──(canal CHU)──────────► site Pages : charge le paquet,
+preparer_segments.py
+construire_paquets.py ─► paquets chiffrés .relec ──(canal CHU)──────────► site Pages : charge le paquet,
    │                     mots de passe ─────────(autre canal)──────────►  déchiffre en mémoire, affiche
    ▼                                                                       IndexedDB : réponses + journal
 relecture_secret\ : clé, graine, mots de passe,                             │
@@ -175,7 +176,9 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 
 ### 4.6 Paquets produits
 
-- `paquet_L1_phase1.relec` et `paquet_L2_phase1.relec`, puis les mêmes pour la phase 2. Chaque paquet contient tous les segments de la phase et le plan de lecture de ce lecteur, en plus des segments d'entraînement en phase 1. Ses mots de passe sont propres à chaque paquet.
+- Les paquets sont construits par un script séparé, **`construire_paquets.py`**, sans nouveau tirage. Il lit la clé, les plans et le cache des signaux dans le dossier secret. Avant de construire, il vérifie que leurs SHA-256 correspondent au journal de préparation et aux engagements, et il refuse en cas d'écart. Il refuse aussi d'écraser des paquets ou des mots de passe existants, sauf avec `--forcer`.
+- Il produit `paquets/paquet_L1_phase1.relec` et `paquets/paquet_L2_phase1.relec`, puis les mêmes pour la phase 2, tous en une fois. Ceux de la phase 2 ne sont distribués que plus tard. Chaque paquet contient tous les segments de la phase et le plan de lecture de ce lecteur, en plus des segments d'entraînement en phase 1. Chaque paquet a son propre mot de passe.
+- Après la construction, il fait les contrôles du § 4.9 et supprime les paquets si l'un d'eux échoue. Il n'affiche aucun mot de passe en console.
 - Plus tard, `paquet_CONS_phaseX.relec`, produit par `discordances.py` (§ 7).
 - Un `paquet_demo.relec`, **synthétique**, sert aux essais. Il est généré à la construction du site, avec le mot de passe `demo`.
 
@@ -187,12 +190,14 @@ Ce dossier n'est ni distribué, ni versionné, ni placé dans un cloud. Une copi
 |---|---|
 | `cle_segments.csv` | **La table de correspondance du tirage**, une ligne par présentation. Colonnes : `presentation_id, store_id, phase, bloc, rang_L1, rang_L2, categorie (appel/clap/pince/fantome/entrainement), doublon_de, ancre_phase1, eeg, pid, onset_s, fin_s, q_IR, tertile_q, voisin_s, voisin_affiche, annotation_affichee, recouvrement`. |
 | `graine.txt` | La graine du tirage. |
-| `mots_de_passe.txt` | Un mot de passe par paquet : 6 mots tirés d'une liste française, ou 20 caractères aléatoires. |
+| `mots_de_passe.txt` | Un mot de passe par paquet, au format du § 1.4. Écrit par `construire_paquets.py`, seulement ici. |
+| `paquets/` | Les paquets `.relec`, avant leur distribution. |
 | `cache_signaux_phaseX.h5` | Les signaux extraits, en clair. Ils servent au paquet de consensus et à la vérification. |
 | `rapport_preparation.md` | Voir § 4.8. |
 | `journal_preparation.txt` | Versions, paramètres et SHA-256 de chaque sortie. |
+| `journal_paquets.txt` | Versions, SHA-256 des entrées vérifiées et des paquets, résultat des contrôles. |
 
-`preparer_segments.py` écrit aussi `engagements/phaseX.json` **dans le dépôt**. Ce fichier contient les SHA-256 de `cle_segments.csv`, de la graine, des plans et des paquets, la version du code et la date. Grégoire le committe **avant** de distribuer les paquets.
+`preparer_segments.py` écrit aussi `engagements/phaseX.json` **dans le dépôt**. Ce fichier contient les SHA-256 de `cle_segments.csv`, de la graine et des plans, la version du code et la date. `construire_paquets.py` y ajoute les SHA-256 des paquets. Grégoire committe les engagements des deux phases **ensemble, une seule fois**, avant de distribuer les paquets de phase 1.
 
 ### 4.8 Rapport de préparation, à valider par Grégoire avant toute distribution
 
@@ -218,24 +223,26 @@ Il contient :
 
 ## 5. Format du paquet chiffré (`.relec`)
 
-- **En-tête en clair** :
-  - le mot magique `RELEC1` ;
-  - un JSON court : `version_format`, `kdf` (`PBKDF2-SHA256`), `iterations` (600000), `sel` (base64), `taille_bloc_chiffre` et `n_blocs_chiffres`.
+- **Disposition du fichier** (entiers petit-boutistes sauf mention) : le mot magique `RELEC1` (6 octets), la longueur de l'en-tête (uint32), l'en-tête JSON, puis les blocs chiffrés n° 0, 1, …, tous de la même taille.
+- **En-tête en clair** : un JSON court : `version_format`, `kdf` (`PBKDF2-SHA256`), `iterations` (600000), `sel` (base64, 16 octets), `taille_bloc_chiffre` et `n_blocs_chiffres`.
 
-  Rien d'autre en clair : ni lecteur, ni phase, ni effectif réel.
-- **Bloc chiffré n° 0, l'index**, qui contient :
+  Rien d'autre en clair : ni lecteur, ni phase, ni effectif réel. Le **nombre de blocs** et la **taille du fichier** sont en revanche visibles.
+- **Bloc chiffré n° 0, l'index**, complété par des zéros jusqu'à la taille d'un bloc. Il contient :
   - le code du lecteur et la phase ;
   - l'identifiant du paquet ;
   - `version_app_attendue` ;
   - le plan (`rang, bloc, presentation_id, store_id, entrainement`) ;
   - la correspondance entre `store_id` et numéro de bloc chiffré ;
-  - les réglages d'affichage (`config_lecture`).
-- **Blocs chiffrés suivants** : un segment chacun, tous de la même taille. Les identifiants sont mélangés au hasard dans le fichier.
+  - les réglages d'affichage (`config_lecture`) ;
+  - la géométrie des segments (nombre de voies, nombre d'échantillons).
+- **Blocs chiffrés suivants** : un segment chacun, tous de la même taille. Le clair d'un segment contient ses métadonnées (JSON, dans une zone de taille fixe), puis le signal en int16, voie par voie, sur les 9 voies (`Fp1, Fp2, T3, C3, C4, T4, O1, O2, ECG`), complété par des zéros (ECG à zéro s'il manque). Les segments sont placés dans le fichier selon une permutation aléatoire.
 - **Chiffrement de chaque bloc** :
-  - AES-256-GCM, avec un IV aléatoire de 12 octets propre à chaque bloc ;
-  - données associées (AAD) = identifiant du paquet + numéro du bloc, pour qu'on ne puisse ni intervertir ni substituer des blocs.
+  - AES-256-GCM, avec un IV aléatoire de 12 octets propre à chaque bloc ; un bloc = IV | chiffré | tag (16 octets) ;
+  - données associées (AAD) de l'index = mot magique, longueur et en-tête en clair, octet pour octet : on ne peut pas modifier l'en-tête ;
+  - données associées d'un segment = identifiant du paquet (ASCII) ‖ numéro du bloc (uint32 gros-boutiste), pour qu'on ne puisse ni intervertir ni substituer des blocs.
+- **Mot de passe** : saisie insensible à la casse ; les tirets et les espaces sont ignorés ; le collage est accepté.
 - **Lecture côté navigateur** : seulement l'en-tête et l'index à l'ouverture. Chaque segment est lu ensuite à la demande, par `File.slice`, puis déchiffré en mémoire. Le fichier n'est jamais entièrement en mémoire.
-- **Production côté Python** avec la bibliothèque `cryptography` (`AESGCM`, `PBKDF2HMAC`). Un test d'interopérabilité vérifie qu'un paquet produit en Python se déchiffre dans le navigateur (§ 9).
+- **Production côté Python** avec la bibliothèque `cryptography` (`AESGCM`, `PBKDF2HMAC`), dans `preparation/relec.py`. Un test d'interopérabilité vérifie qu'un paquet produit en Python se déchiffre dans le navigateur (§ 9).
 - **Taille indicative** : quelques centaines de Mo par paquet. Les paquets circulent par un **partage sécurisé du CHU** ou une clé USB chiffrée. **Jamais par GitHub, ni par un cloud grand public.**
 
 ## 6. Application web

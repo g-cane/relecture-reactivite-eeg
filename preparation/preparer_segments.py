@@ -509,7 +509,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     print("Contrôles conformes. Lisez et validez rapport_preparation.md (dossier secret),")
-    print("puis committez engagements/ avant toute distribution.")
+    print("puis construisez les paquets : python preparation/construire_paquets.py")
     return 0
 
 
