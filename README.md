@@ -109,6 +109,19 @@ Elle contient des EDF synthétiques, les tables du pipeline avec les colonnes
 attendues, un `config_local.yaml` de test (paramètres arbitraires) et la vérité
 de terrain du générateur.
 
+## Engagement du protocole
+
+Avant la première lecture, puis à chaque amendement, depuis un PDF rangé
+**hors du dépôt** (il n'est pas copié ; seuls la version et le SHA-256
+s'affichent) :
+
+```bash
+.venv/bin/python preparation/engager_protocole.py /chemin/hors/depot/protocole_v1.0.pdf --version 1.0
+```
+
+Committer ensuite `engagements/protocole.json`. Une version déjà engagée est
+refusée ; un amendement prend la version suivante (`--version 1.1`).
+
 ## Préparation des segments et des paquets (jalons J2 et J3)
 
 Tout se fait sur la machine de Grégoire ; les sorties vont dans le dossier

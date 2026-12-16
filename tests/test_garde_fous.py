@@ -153,6 +153,55 @@ def test_engagement_illisible_ou_mal_place():
     assert vad.verifier_contenu("engagements/README.md", b"# Engagements") == []
 
 
+def _protocole(entrees: object) -> list:
+    return vad.verifier_contenu("engagements/protocole.json", json.dumps(entrees).encode())
+
+
+ENTREE_PROTOCOLE = {
+    "version": "1.0",
+    "date": "2027-01-10T09:00:00Z",
+    "nom_fichier": "protocole_PRONOSTICLINIC_v1.0.pdf",
+    "sha256": HEX64,
+}
+
+
+def test_protocole_valide():
+    assert _protocole([]) == []
+    assert _protocole([ENTREE_PROTOCOLE]) == []
+    assert _protocole([ENTREE_PROTOCOLE, {**ENTREE_PROTOCOLE, "version": "1.1"}]) == []
+
+
+@pytest.mark.parametrize(
+    "fautif",
+    [
+        {"protocole": [ENTREE_PROTOCOLE]},  # un objet au lieu d'une liste
+        [ENTREE_PROTOCOLE, ENTREE_PROTOCOLE],  # version en double
+        [{**ENTREE_PROTOCOLE, "note": "x"}],  # champ en trop
+        [{k: v for k, v in ENTREE_PROTOCOLE.items() if k != "date"}],
+        [{**ENTREE_PROTOCOLE, "version": "1"}],
+        [{**ENTREE_PROTOCOLE, "version": 1.0}],
+        [{**ENTREE_PROTOCOLE, "date": "10/01/2027"}],
+        [{**ENTREE_PROTOCOLE, "sha256": "A" * 64}],
+        [{**ENTREE_PROTOCOLE, "nom_fichier": "texte libre avec des espaces.pdf"}],
+        [{**ENTREE_PROTOCOLE, "nom_fichier": "protocole.docx"}],
+        [{**ENTREE_PROTOCOLE, "nom_fichier": f"{CODE_RC}.pdf"}],
+        [{**ENTREE_PROTOCOLE, "nom_fichier": "x" * 120 + ".pdf"}],
+    ],
+)
+def test_protocole_refuse(fautif):
+    assert _protocole(fautif)
+
+
+def test_prolonge():
+    a = json.dumps([ENTREE_PROTOCOLE]).encode()
+    b = json.dumps([ENTREE_PROTOCOLE, {**ENTREE_PROTOCOLE, "version": "1.1"}]).encode()
+    assert vad.prolonge(None, a) and vad.prolonge(a, a) and vad.prolonge(a, b)
+    assert not vad.prolonge(b, a)  # suppression
+    assert not vad.prolonge(a, None)  # fichier supprimé
+    modifie = json.dumps([{**ENTREE_PROTOCOLE, "sha256": "b" * 64}]).encode()
+    assert not vad.prolonge(a, modifie)
+
+
 # --------------------------------------------------------------------------
 # Ligne de commande et dépôts git temporaires
 
@@ -289,6 +338,57 @@ def test_hook_accepte_un_commit_legitime(depot_avec_hooks: Path):
     _git(d, "add", ".")
     r = _git(d, "commit", "-q", "-m", "légitime", check=False)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def _ecrire_protocole(d: Path, entrees: list) -> None:
+    (d / "engagements").mkdir(exist_ok=True)
+    (d / "engagements" / "protocole.json").write_text(json.dumps(entrees, indent=2) + "\n")
+
+
+def test_hook_protocole_en_ajout_seul(depot_avec_hooks: Path):
+    d = depot_avec_hooks
+    v10 = dict(ENTREE_PROTOCOLE)
+    v11 = {**ENTREE_PROTOCOLE, "version": "1.1", "sha256": "c" * 64}
+    _ecrire_protocole(d, [v10])
+    _git(d, "add", ".")
+    assert _git(d, "commit", "-q", "-m", "protocole 1.0", check=False).returncode == 0
+    n = _git(d, "log", "--oneline").stdout.count("\n")
+
+    for fautif in ([{**v10, "sha256": "b" * 64}], [], [v11]):  # modifiée, vidée, remplacée
+        _ecrire_protocole(d, fautif)
+        _git(d, "add", ".")
+        r = _git(d, "commit", "-q", "-m", "essai", check=False)
+        assert r.returncode != 0, fautif
+        assert "ajout seul" in r.stdout + r.stderr
+    _git(d, "rm", "-q", "-f", "engagements/protocole.json")
+    (d / "notes.md").write_text("x\n")
+    _git(d, "add", "notes.md")
+    assert _git(d, "commit", "-q", "-m", "suppression", check=False).returncode != 0
+    assert _git(d, "log", "--oneline").stdout.count("\n") == n
+
+    _git(d, "reset", "-q", "--hard")
+    _ecrire_protocole(d, [v10, v11])
+    _git(d, "add", ".")
+    r = _git(d, "commit", "-q", "-m", "amendement 1.1", check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_historique_protocole_modifie(depot: Path):
+    v10 = dict(ENTREE_PROTOCOLE)
+    _ecrire_protocole(depot, [v10])
+    _git(depot, "add", ".")
+    _git(depot, "commit", "-q", "-m", "protocole 1.0")
+    _ecrire_protocole(depot, [v10, {**v10, "version": "1.1", "sha256": "c" * 64}])
+    _git(depot, "commit", "-q", "-am", "amendement")
+    assert _script(depot, "--historique").returncode == 0
+    # Une branche réécrit l'entrée 1.0 (hook contourné) : l'historique la détecte.
+    _git(depot, "checkout", "-q", "-b", "autre")
+    _ecrire_protocole(depot, [{**v10, "sha256": "b" * 64}])
+    _git(depot, "commit", "-q", "-am", "réécriture")
+    _git(depot, "checkout", "-q", "main")
+    r = _script(depot, "--historique")
+    assert r.returncode == 1
+    assert "ajout seul" in r.stderr
 
 
 def test_hook_refuse_le_push_si_historique_fautif(depot_avec_hooks: Path, tmp_path: Path):

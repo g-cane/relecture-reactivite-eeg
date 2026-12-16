@@ -48,6 +48,7 @@ Cahier des charges pour Claude Code, **version 4, édition publique, du 13 déce
 6. **Reproductibilité et engagement.**
    - La graine du tirage est **secrète** jusqu'à la levée d'aveugle. Elle est rangée dans le dossier secret et publiée ensuite.
    - Les plans sont générés **une fois**, avant toute lecture.
+   - Le **protocole** (PDF tenu hors du dépôt) est engagé par son SHA-256 avec `preparation/engager_protocole.py <pdf> --version 1.0`, avant la première lecture. Le script ne copie pas le fichier et refuse un chemin situé dans le dépôt. `engagements/protocole.json` est une liste **en ajout seul** d'entrées `{version, date, nom_fichier, sha256}` : les amendements (1.1, 1.2…) s'ajoutent à la suite, une version déjà engagée est refusée, et aucune entrée n'est modifiée ni supprimée (contrôlé par le script, par le hook de commit et, sur tout l'historique, par la CI).
    - Les **empreintes SHA-256** de la clé, des plans et des paquets des deux phases sont committées dans `engagements/`, en un seul commit, avant la distribution des paquets de phase 1. Elles prouvent, horodatage git à l'appui, que l'allocation était figée, sans rien en révéler.
    - La version de l'application est gelée par un tag.
    - Chaque réponse enregistre la version de l'application et l'empreinte du paquet.

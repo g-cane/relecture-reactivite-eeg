@@ -14,7 +14,9 @@ Règles (CAHIER_DES_CHARGES.md, § 8) :
   - noms de fichiers interdits (exports, configuration locale, secrets) ;
   - taille maximale de 1 Mo ;
   - aucun code patient (motifs RC, PT, NEU suivis de chiffres) ;
-  - engagements/*.json : uniquement des empreintes, selon un schéma strict.
+  - engagements/*.json : uniquement des empreintes, selon un schéma strict ;
+  - engagements/protocole.json : liste en ajout seul (au commit : par rapport à
+    HEAD ; avec --historique : chaque commit par rapport au précédent).
 
 Les messages ne recopient jamais le contenu fautif : seulement le chemin
 (motifs masqués), le numéro de ligne et la règle enfreinte.
@@ -87,6 +89,12 @@ CLES_VERSION = frozenset({"version_code", "version_app", "version_format"})
 CLES_COMMIT = frozenset({"commit"})
 ALGORITHMES = frozenset({"sha256", "SHA-256"})
 FICHIERS_ENGAGEMENTS_PERMIS = frozenset({"README.md", ".gitkeep"})
+
+# engagements/protocole.json : liste en ajout seul d'entrées à quatre champs.
+CHEMIN_PROTOCOLE = "engagements/protocole.json"
+CLES_PROTOCOLE = frozenset({"version", "date", "nom_fichier", "sha256"})
+VERSION_PROTOCOLE = re.compile(r"\d{1,3}\.\d{1,3}")
+NOM_FICHIER_PROTOCOLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}\.[pP][dD][fF]")
 
 
 @dataclass(frozen=True)
@@ -161,11 +169,54 @@ def verifier_engagement(chemin: str, contenu: bytes) -> list[Violation]:
         donnees = json.loads(contenu.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return [Violation(chemin, "engagement : JSON illisible")]
+    if p.as_posix() == CHEMIN_PROTOCOLE:
+        return [Violation(chemin, f"engagement : {e}") for e in erreurs_protocole(donnees)]
     if not isinstance(donnees, dict):
         return [Violation(chemin, "engagement : un objet JSON est attendu")]
     erreurs: list[str] = []
     _valider_noeud(donnees, None, "", erreurs)
     return [Violation(chemin, f"engagement : {e}") for e in erreurs]
+
+
+def erreurs_protocole(donnees: object) -> list[str]:
+    """Schéma de engagements/protocole.json : une liste d'objets
+    {version, date, nom_fichier, sha256}, versions toutes différentes."""
+    if not isinstance(donnees, list):
+        return ["une liste JSON est attendue"]
+    erreurs: list[str] = []
+    versions: set[str] = set()
+    for i, e in enumerate(donnees):
+        ou = f"[{i}]"
+        if not isinstance(e, dict) or set(e) != CLES_PROTOCOLE:
+            erreurs.append(f"{ou} : champs attendus version, date, nom_fichier, sha256")
+            continue
+        v, d, n, h = e["version"], e["date"], e["nom_fichier"], e["sha256"]
+        if not isinstance(v, str) or not VERSION_PROTOCOLE.fullmatch(v):
+            erreurs.append(f"{ou}.version : format X.Y attendu")
+        elif v in versions:
+            erreurs.append(f"{ou}.version : version en double")
+        else:
+            versions.add(v)
+        if not isinstance(d, str) or not _DATE_ISO.fullmatch(d):
+            erreurs.append(f"{ou}.date : date ISO 8601 attendue")
+        if not isinstance(n, str) or not NOM_FICHIER_PROTOCOLE.fullmatch(n):
+            erreurs.append(f"{ou}.nom_fichier : nom de fichier .pdf simple attendu")
+        if not isinstance(h, str) or not _HEX64.fullmatch(h):
+            erreurs.append(f"{ou}.sha256 : empreinte SHA-256 attendue")
+    return erreurs
+
+
+def prolonge(avant: bytes | None, apres: bytes | None) -> bool:
+    """Vrai si la liste « apres » commence par toute la liste « avant »
+    (ajout seul) ; une liste absente vaut une liste vide."""
+    try:
+        a = json.loads(avant) if avant else []
+        b = json.loads(apres) if apres is not None else None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(a, list):
+        return True  # l'état précédent était déjà refusé par le schéma
+    return isinstance(b, list) and b[: len(a)] == a
 
 
 def _valider_noeud(valeur: object, cle: str | None, ou: str, erreurs: list[str]) -> None:
@@ -210,6 +261,41 @@ def _valider_noeud(valeur: object, cle: str | None, ou: str, erreurs: list[str])
 
 def _git(*args: str, entree: bytes | None = None) -> bytes:
     return subprocess.run(["git", *args], input=entree, check=True, capture_output=True).stdout
+
+
+def _contenu_git(objet: str) -> bytes | None:
+    r = subprocess.run(["git", "cat-file", "blob", objet], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def verifier_protocole_index() -> list[Violation]:
+    """Au commit : la version indexée prolonge celle de HEAD."""
+    avant = _contenu_git(f"HEAD:{CHEMIN_PROTOCOLE}")
+    if avant is None:
+        return []
+    if prolonge(avant, _contenu_git(f":{CHEMIN_PROTOCOLE}")):
+        return []
+    return [Violation(CHEMIN_PROTOCOLE, "entrée existante modifiée ou supprimée (ajout seul)")]
+
+
+def verifier_protocole_historique() -> list[Violation]:
+    """Chaque commit qui touche protocole.json prolonge la version précédente
+    (parents réécrits par git sur ce seul chemin), dans toutes les branches."""
+    lignes = _git("rev-list", "--all", "--parents", "--", CHEMIN_PROTOCOLE).decode().splitlines()
+    violations: list[Violation] = []
+    for ligne in lignes:
+        commit, *parents = ligne.split()
+        apres = _contenu_git(f"{commit}:{CHEMIN_PROTOCOLE}")
+        for parent in parents or [None]:
+            avant = _contenu_git(f"{parent}:{CHEMIN_PROTOCOLE}") if parent else None
+            if not prolonge(avant, apres):
+                violations.append(
+                    Violation(
+                        CHEMIN_PROTOCOLE,
+                        f"entrée modifiée ou supprimée au commit {commit[:12]} (ajout seul)",
+                    )
+                )
+    return violations
 
 
 def verifier_fichiers(chemins: list[str]) -> list[Violation]:
@@ -273,10 +359,13 @@ def main(argv: list[str] | None = None) -> int:
 
     violations: list[Violation] = []
     violations.extend(verifier_fichiers(args.fichiers))
+    if args.fichiers:  # hook de commit : même si le commit supprime le fichier
+        violations.extend(verifier_protocole_index())
     if args.arbre:
         violations.extend(verifier_arbre())
     if args.historique:
         violations.extend(verifier_historique())
+        violations.extend(verifier_protocole_historique())
 
     if violations:
         print("REFUSÉ : données ou fichiers interdits détectés.", file=sys.stderr)
