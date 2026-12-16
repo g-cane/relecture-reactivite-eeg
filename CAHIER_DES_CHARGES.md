@@ -197,6 +197,8 @@ Ce dossier n'est ni distribué, ni versionné, ni placé dans un cloud. Une copi
 | `rapport_preparation.md` | Voir § 4.8. |
 | `journal_preparation.txt` | Versions, paramètres et SHA-256 de chaque sortie. |
 | `journal_paquets.txt` | Versions, SHA-256 des entrées vérifiées et des paquets, résultat des contrôles. |
+| `plan_CONS_phaseX.csv`, `journal_consensus_phaseX.txt` | Plan du paquet de consensus (avec le segment de chaque présentation) et traçabilité de `discordances.py`. |
+| `releve_phaseX.csv`, `consensus_phaseX.csv`, `journal_levee_phaseX.txt` | Sorties de `lever_aveugle.py` (§ 7). |
 
 `preparer_segments.py` écrit aussi `engagements/phaseX.json` **dans le dépôt**. Ce fichier contient les SHA-256 de `cle_segments.csv`, de la graine et des plans, la version du code et la date. `construire_paquets.py` y ajoute les SHA-256 des paquets. Grégoire committe les engagements des deux phases **ensemble, une seule fois**, avant de distribuer les paquets de phase 1.
 
@@ -381,10 +383,13 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
   - la part d'artefacts ;
   - le contrôle d'intégrité : la chaîne est valide, et chaque export prolonge bien le précédent.
 - **`discordances.py`** lit les exports de L1 et L2 d'une phase et retient les segments uniques dont les **premières** présentations divergent (oui/non, oui/ininterprétable, non/ininterprétable). Il en tire `paquet_CONS_phaseX.relec`, à partir du cache des signaux, dans un nouvel ordre et avec de nouveaux identifiants. Il n'utilise pas la clé.
+  - Les exports sont reconnus par le SHA-256 de leur paquet, tel qu'engagé dans `engagements/phaseX.json`. Ils doivent être intègres (chaîne, rejeu, chaque export prolongeant le précédent) et complets ; sinon, refus.
+  - La correspondance entre présentations et segments vient du cache. La première présentation d'un segment est, pour chaque lecteur, celle qu'il a lue en premier. En phase 2, les segments déjà présents en phase 1 sont écartés.
+  - Le paquet a la même taille de bloc que ceux des relecteurs ; il est vérifié par déchiffrement d'essai (§ 4.9). Sorties dans le dossier secret : le paquet, `plan_CONS_phaseX.csv` (vide s'il n'y a aucune discordance), une ligne de `mots_de_passe.txt` (rien en console) et `journal_consensus_phaseX.txt`. Pas d'écrasement sans `--forcer`.
 - **`lever_aveugle.py`**
   1. Il refuse de tourner tant que L1, L2 et CONS ne sont pas complets, sauf avec `--partiel`, ce qui est consigné.
-  2. Il vérifie les chaînes d'empreintes et écrit le SHA-256 de chaque export final dans `engagements/verrou_phaseX.json`, qu'il faut committer **avant** la fusion.
-  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation) et `consensus_phaseX.csv` (une ligne par segment unique : L1, L2 et réponse finale). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
+  2. Il vérifie les chaînes d'empreintes (même avec `--partiel`) et écrit le SHA-256 de chaque export final, son empreinte de tête et celle de chaque paquet dans `engagements/verrou_phaseX.json`, puis s'arrête. Ce fichier doit être committé **avant** la fusion : relancé, le script vérifie qu'il est committé à l'identique et qu'il correspond toujours aux exports, sinon il refuse.
+  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation de la clé, avec les réponses de L1 et de L2) et `consensus_phaseX.csv` (une ligne par segment unique : L1 et L2 à la première présentation, CONS, réponse finale et son origine : accord, consensus ou manquante). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
   4. Il ne fait aucune statistique au-delà des effectifs.
 
   Ses sorties vont dans `relecture_secret\`, jamais dans le dépôt.
@@ -433,7 +438,7 @@ relecture-reactivite-eeg/
   - extraction : sur des EDF synthétiques générés à la volée (une douzaine de 20 min, 8 voies et ECG à 256 Hz, libellés variés, stimulations rapprochées, et un EDF à 512 Hz pour tester le rééchantillonnage) ;
   - pseudonymisation ;
   - format `.relec` : chiffrement, AAD, taille constante des blocs, déchiffrement d'essai ;
-  - scripts du § 7, sur des exports simulés, y compris des chaînes falsifiées, qui doivent être détectées.
+  - scripts du § 7 (`tests/test_suivi.py`), sur des paquets construits par le vrai chemin de préparation et des exports simulés au format de l'application (`tests/exports_synthetiques.py`) : discordances attendues retenues, seconde présentation d'un doublon et ancre écartées, paquet de consensus conforme ; chaînes falsifiées, exports incomplets ou d'un autre paquet refusés ; verrou accepté par le garde-fou, fusion refusée tant qu'il n'est pas committé ou s'il ne correspond plus aux exports ; levée partielle consignée.
 - **Web, unitaires (Vitest)**
   - montages : la différence, et la négativité vers le haut ;
   - filtres : écart inférieur à 1 % par rapport aux sorties de `scipy` de référence, générées par la CI ;

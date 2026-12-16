@@ -17,7 +17,7 @@ config_lecture.yaml                   réglages de lecture (annexe D)
 config_local.exemple.yaml             modèle de configuration locale (sans valeurs)
 outils/                               verifier_absence_donnees.py (hook et CI)
 preparation/                          generer_base_synthetique.py (puis préparation, J2)
-suivi/                                chaine.py (vérification des journaux et des exports)
+suivi/                                chaine.py, suivi.py, discordances.py, lever_aveugle.py
 web/                                  application (TypeScript + Vite)
 tests/                                pytest ; données synthétiques générées à la volée
 engagements/                          empreintes SHA-256 seulement
@@ -172,3 +172,43 @@ secret indiqué par `config_local.yaml` (hors du dépôt).
    de distribuer les paquets de phase 1.
 
 Sur la base synthétique, ajouter `--config /chemin/hors/depot/base/config_local.yaml`.
+
+## Suivi, consensus et levée d'aveugle (jalon J5)
+
+Les exports reçus des relecteurs sont rangés dans un dossier hors du dépôt
+(sous-dossiers permis). Les trois scripts vérifient d'abord chaque export avec
+`suivi/chaine.py` : chaîne, tête, nombre d'entrées, rejeu, et chaque export
+prolongeant le précédent.
+
+1. Progression, sans la clé (page `suivi_progression.html`, écrite dans le
+   dossier des exports) :
+
+   ```bash
+   .venv/bin/python suivi/suivi.py /chemin/des/exports
+   ```
+
+2. Discordances et paquet de consensus, quand L1 et L2 ont fini une phase :
+
+   ```bash
+   .venv/bin/python suivi/discordances.py --phase 1 /chemin/des/exports
+   ```
+
+   Les exports sont reconnus par le SHA-256 de leur paquet, tel qu'engagé. Le
+   script retient les segments dont les premières présentations divergent, sans
+   lire la clé, et écrit `paquets/paquet_CONS_phase1.relec`,
+   `plan_CONS_phase1.csv` et `journal_consensus_phase1.txt` dans le dossier
+   secret. Le mot de passe est ajouté à `mots_de_passe.txt`, jamais affiché.
+
+3. Levée d'aveugle, quand le consensus est fini, en deux lancements de la même
+   commande :
+
+   ```bash
+   .venv/bin/python suivi/lever_aveugle.py --phase 1 /chemin/des/exports
+   ```
+
+   Le premier écrit `engagements/verrou_phase1.json` (empreintes des exports
+   finaux) et s'arrête : le committer. Le second vérifie que le verrou est
+   committé à l'identique et correspond aux exports, puis écrit
+   `releve_phase1.csv`, `consensus_phase1.csv` et `journal_levee_phase1.txt`
+   dans le dossier secret. `--partiel` accepte des lectures incomplètes ;
+   c'est consigné dans le journal de levée.
