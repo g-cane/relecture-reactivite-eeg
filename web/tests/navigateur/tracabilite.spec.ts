@@ -54,6 +54,27 @@ async function coterNon(page: Page): Promise<void> {
     .toBe(true);
 }
 
+/** Types des entrées du journal écrites dans IndexedDB (base relecture_*). */
+function journalStocke(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const bases = await indexedDB.databases();
+    const nom = bases.map((b) => b.name ?? "").find((n) => n.startsWith("relecture_"));
+    if (!nom) return [];
+    const db = await new Promise<IDBDatabase>((ok, ko) => {
+      const r = indexedDB.open(nom);
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+    const entrees = await new Promise<{ type: string }[]>((ok, ko) => {
+      const r = db.transaction("journal").objectStore("journal").getAll();
+      r.onsuccess = () => ok(r.result as { type: string }[]);
+      r.onerror = () => ko(r.error);
+    });
+    db.close();
+    return entrees.map((e) => e.type);
+  });
+}
+
 const shaHashlib = () => readFileSync(`${paquetDemo()}.sha256`, "utf-8").split(/\s+/)[0];
 
 test("export de fin de bloc, revérifié par Python ; SHA-256 égal à hashlib", async ({ page }) => {
@@ -116,6 +137,8 @@ test("reprise après rechargement, puis import dans un navigateur vierge", async
   // Ctrl+Z, puis rechargement : on reprend sur la présentation rouverte, avec sa cotation.
   await page.keyboard.press("Control+z");
   await expect(position(page)).toHaveText("Phase 1 — bloc 1/2 — segment 1/3");
+  // On recharge une fois la réouverture écrite dans IndexedDB.
+  await expect.poll(async () => (await journalStocke(page)).includes("reouverture")).toBe(true);
   await page.reload();
   await page.locator("#fichier-paquet").setInputFiles(paquetDemo());
   await page.locator("#mot-de-passe").fill(MOT_DE_PASSE_DEMO);
