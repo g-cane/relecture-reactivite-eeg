@@ -112,6 +112,15 @@ def nom_electrode(libelle: str) -> str | None:
     return None
 
 
+def a_electrode(libelles: list[str], nom: str) -> bool:
+    """Vrai si l'une des voies est l'électrode ``nom`` (« EEG Cz-REF » → Cz)."""
+    for lib in libelles:
+        s = _PREFIXES_VOIE.sub("", lib.strip())
+        if re.split(r"[-–/ ]", s, maxsplit=1)[0].strip().upper() == nom.upper():
+            return True
+    return False
+
+
 def est_ecg(libelle: str) -> bool:
     u = libelle.upper()
     return "ECG" in u or "EKG" in u
@@ -386,17 +395,24 @@ def controles_appariement(tables: Tables) -> dict[str, int]:
     }
 
 
-def diagnostic_durees(tables: Tables) -> dict[str, dict[str, int]]:
+def diagnostic_durees(tables: Tables) -> dict[str, dict[str, int | str]]:
     """Par fichier de métadonnées, pour les épisodes analysés seulement : effectifs
     des durées manquantes, négatives ou nulles, et de fin − onset_s par classe."""
     e = tables.episodes
     cles_e = set(_cles(e, _source_episode(e)))
     meta = tables.meta
     m = meta[_cles(meta, meta["source"]).isin(cles_e)]
+    ep = pd.DataFrame(
+        {"source": _source_episode(e), "eeg": e["eeg"], "onset_ms": e["onset_ms"],
+         "onset_s_episodes": e["onset_s"].astype(float)}
+    ).drop_duplicates(CLE_JOINTURE)  # fmt: skip
+    m = m.merge(ep, on=CLE_JOINTURE, how="left", validate="many_to_one")
     sortie = {}
     for k in (*TYPES_STIM, "faux"):
         g = m[m["source"] == k]
         d = g["fin"] - g["onset_s"]
+        d_ep = g["fin"] - g["onset_s_episodes"]
+        ecart_onsets = (g["onset_s"] - g["onset_s_episodes"]).abs()
         sortie[k] = {
             "analysés": len(g),
             "fin manquante": int(g["fin"].isna().sum()),
@@ -407,6 +423,11 @@ def diagnostic_durees(tables: Tables) -> dict[str, dict[str, int]]:
             "−60 ≤ fin − onset_s < 0 s": int(((d >= -60) & (d < 0)).sum()),
             "0 ≤ fin − onset_s ≤ 60 s": int(((d >= 0) & (d <= 60)).sum()),
             "fin − onset_s > 60 s": int((d > 60).sum()),
+            "min de fin − onset_s (s)": f"{d.min():.1e}" if len(g) else "–",
+            "min de fin − onset_s des épisodes (s)": f"{d_ep.min():.1e}" if len(g) else "–",
+            "écart max d'onset_s, épisodes et métadonnées (s)": (
+                f"{ecart_onsets.max():.1e}" if len(g) else "–"
+            ),
         }
     return sortie
 
@@ -466,15 +487,24 @@ class Candidats:
         return self.table[self.table["eligible"]].reset_index(drop=True)
 
 
+TOLERANCE_INSTANTS_S = 1e-3
+
+
 def verifier_fins(joint: pd.DataFrame) -> None:
-    """Contrôle des lignes jointes : fin ≥ onset_s partout (erreur, et non assert)."""
-    avant = joint["fin_s"] < joint["onset_s"]
+    """Contrôle des lignes jointes : fin ≥ onset_s (erreur, et non assert).
+
+    Un écart de moins d'1 ms est un bruit d'écriture des nombres : fin est
+    ramenée à onset_s. Au-delà, la préparation s'arrête."""
+    ecart = joint["onset_s"] - joint["fin_s"]
+    avant = ecart > TOLERANCE_INSTANTS_S
     if avant.any():
         n = joint.loc[avant, "source"].value_counts().sort_index()
         raise ErreurEntrees(
             "fin < onset_s après jointure aux métadonnées : "
             + ", ".join(f"{k} {v}" for k, v in n.items())
         )
+    bruit = ecart > 0
+    joint.loc[bruit, "fin_s"] = joint.loc[bruit, "onset_s"]
 
 
 def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_edf) -> Candidats:

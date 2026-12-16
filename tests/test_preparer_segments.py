@@ -92,7 +92,8 @@ def test_verifier_sortie_sure(base_synthetique, capsys):
     assert ".edf" not in texte.lower()
     for e in base_synthetique["eeg"]:
         assert e["eeg"] not in texte
-    for attendu in ("1. Fichiers et colonnes", "4. Éligibilité", "annotation_affichee", "256 Hz"):
+    for attendu in ("1. Fichiers et colonnes", "4. Éligibilité", "annotation_affichee", "256 Hz",
+                    "EDF inclus avec Fz", "min de fin − onset_s"):  # fmt: skip
         assert attendu in texte
     assert "5. " not in texte
 

@@ -207,6 +207,11 @@ def verifier(chemin_config: Path) -> int:
         f"  EDF avec les 8 électrodes : {sum(not i.manquantes for i in infos.values())}"
         f" ; avec une voie ECG : {sum(i.ecg is not None for i in infos.values())}"
     )
+    fz = {e for e, i in infos.items() if E.a_electrode(i.libelles, "Fz")}
+    cz = {e for e, i in infos.items() if E.a_electrode(i.libelles, "Cz")}
+    lignes.append(
+        f"  EDF inclus avec Fz : {len(fz)} ; avec Cz : {len(cz)} ; avec les deux : {len(fz & cz)}"
+    )
     if infos:
         info = infos[random.SystemRandom().choice(sorted(infos))]
         lignes.append("  EDF pris au hasard :")

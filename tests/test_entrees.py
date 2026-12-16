@@ -15,6 +15,7 @@ from preparation.entrees import (
     FICHIERS,
     MARGE_TOTALE_S,
     ErreurEntrees,
+    a_electrode,
     calculer_voisins,
     chemin_table,
     cle_eeg,
@@ -51,6 +52,12 @@ from preparation.entrees import (
 )
 def test_nom_electrode(libelle, attendu):
     assert nom_electrode(libelle) == attendu
+
+
+def test_a_electrode():
+    assert a_electrode(["EEG Fp1", "EEG Cz-REF", "ECG1+"], "Cz")
+    assert a_electrode(["FZ", "C3"], "Fz")
+    assert not a_electrode(["EEG Fp1", "EEG C3"], "Cz")
 
 
 @pytest.mark.parametrize("libelle", ["ECG", "EKG", "POL ECG", "ECG1-ECG2", "ekg"])
@@ -388,6 +395,20 @@ def test_rangs_en_double_contradictoires_refuses(base_synthetique, tmp_path):
         construire_candidats(lire_tables(racine), Path(base_synthetique["dossier_edf"]))
 
 
+def test_bruit_de_fin_inferieur_a_1_ms_corrige(base_synthetique, candidats, tmp_path):
+    """fin < onset_s de moins d'1 ms (écriture des nombres) : fin ramenée à onset_s."""
+    racine = _copie_pipeline(base_synthetique, tmp_path)
+    chemin = chemin_table(racine, "epochs_faux")
+    m = pd.read_excel(chemin)
+    k = m.index[m["episode_ok"] & (m["duree_annot_s"] == 0)][:4]
+    assert len(k) == 4
+    m.loc[k, "fin"] = m.loc[k, "onset_s"] - 1e-12
+    m.to_excel(chemin, index=False)
+    t = construire_candidats(lire_tables(racine), Path(base_synthetique["dossier_edf"])).table
+    assert (t["fin_s"] >= t["onset_s"]).all()
+    pd.testing.assert_frame_equal(t, candidats.table)
+
+
 def test_fin_avant_le_debut_refusee(base_synthetique, tmp_path):
     racine = _copie_pipeline(base_synthetique, tmp_path)
     chemin = chemin_table(racine, "epochs_faux")
@@ -483,6 +504,8 @@ def test_diagnostic_durees(base_synthetique, tmp_path):
     assert diagnostic_durees(tables)["appel"]["0 ≤ fin − onset_s ≤ 60 s"] > 0
     c = controles_appariement(tables)
     assert c["métadonnées où fin ≠ onset_s + duree_annot_s (> 1 ms ou manquant)"] == 3
+    assert float(d["min de fin − onset_s (s)"]) == pytest.approx(-5.0)
+    assert float(d["écart max d'onset_s, épisodes et métadonnées (s)"]) < 1e-3
 
 
 def test_episodes_d_eeg_non_inclus_sans_rangs_normaux(base_synthetique):
