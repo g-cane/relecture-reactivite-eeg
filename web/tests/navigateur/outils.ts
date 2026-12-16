@@ -12,9 +12,12 @@ export function surveillerReseau(page: Page): string[] {
   const sorties: string[] = [];
   page.on("request", (r) => {
     const url = new URL(r.url());
-    if (!["http:", "data:", "blob:"].includes(url.protocol) || url.host !== ORIGINE) {
-      sorties.push(r.url());
-    }
+    // data: reste dans la page ; une URL blob: a pour origine celle qui l'a créée.
+    const locale =
+      url.protocol === "data:" ||
+      (url.protocol === "http:" && url.host === ORIGINE) ||
+      (url.protocol === "blob:" && url.origin === `http://${ORIGINE}`);
+    if (!locale) sorties.push(r.url());
   });
   return sorties;
 }
