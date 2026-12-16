@@ -39,19 +39,24 @@ function python(): string {
   return process.platform === "win32" ? "python" : "python3";
 }
 
-export function genererPaquetInterop(): string {
-  const dossier = mkdtempSync(join(tmpdir(), "relec-interop-"));
-  const r = spawnSync(python(), [join(RACINE, "outils", "generer_paquet_interop.py"), dossier], {
+/** Lance un script Python du dépôt avec un dossier temporaire neuf (hors du dépôt). */
+export function lancerPython(script: string, prefixe: string, ...args: string[]): string {
+  const dossier = mkdtempSync(join(tmpdir(), prefixe));
+  const r = spawnSync(python(), [join(RACINE, "outils", script), dossier, ...args], {
     cwd: RACINE,
     encoding: "utf-8",
   });
   if (r.status !== 0) {
     throw new Error(
-      "Génération du paquet d'interopérabilité impossible (Python et requirements.txt " +
-        `sont nécessaires ; variable PYTHON pour choisir l'interpréteur) : ${r.stderr ?? r.error}`,
+      `${script} a échoué (Python et requirements.txt sont nécessaires ; variable PYTHON ` +
+        `pour choisir l'interpréteur) : ${r.stderr ?? r.error}`,
     );
   }
   return dossier;
+}
+
+export function genererPaquetInterop(): string {
+  return lancerPython("generer_paquet_interop.py", "relec-interop-");
 }
 
 export function lireVerite(dossier: string): VeriteInterop {

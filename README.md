@@ -67,6 +67,21 @@ WebKit) :
 cd web && npx playwright test --project=chromium
 ```
 
+Ces tests tournent sur le site construit (`vite build` puis `vite preview`), tel
+qu'il sera publié, CSP comprise. Pour produire des captures de l'écran de lecture
+sur le paquet démo synthétique (dossier hors du dépôt) :
+
+```bash
+cd web && CAPTURES=/chemin/hors/depot npx playwright test --project=chromium captures
+```
+
+Les coefficients des filtres d'affichage (`web/src/signal/filtres_sos.json`) sont
+calculés par scipy ; après une modification des réglages proposés :
+
+```bash
+.venv/bin/python outils/generer_filtres_sos.py
+```
+
 ## Base synthétique
 
 Pour essayer les scripts sans aucune donnée réelle (dossier **hors du dépôt**,

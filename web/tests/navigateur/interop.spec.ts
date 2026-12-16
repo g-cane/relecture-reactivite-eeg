@@ -16,7 +16,7 @@ async function charger(page: Page): Promise<string[]> {
       sorties.push(r.url());
     }
   });
-  await page.goto("/tests/navigateur/page_interop.html");
+  await page.goto("http://127.0.0.1:5179/tests/navigateur/page_interop.html");
   await page.locator("#paquet").setInputFiles(join(dossier(), NOM_PAQUET));
   return sorties;
 }

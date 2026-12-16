@@ -1,0 +1,78 @@
+"""Générateurs des fichiers et des données de test de l'application web (§ 6.3, § 9)."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+from scipy import signal
+
+from outils import generer_filtres_sos as gfs
+from outils import generer_paquet_demo as gpd
+from outils import generer_references_filtres as grf
+from preparation import construire_paquets as cp
+from preparation import relec
+from preparation.config import RACINE_DEPOT, charger_lecture
+
+
+def test_filtres_sos_a_jour():
+    assert gfs.main(["--verifier"]) == 0
+
+
+def _filtfilt_comme_le_navigateur(r: dict, x: np.ndarray) -> np.ndarray:
+    """Même algorithme que web/src/signal/filtres.ts, à partir du JSON seulement."""
+    sos, zi, p = np.array(r["sos"]), np.array(r["zi"]), r["padlen"]
+    ext = np.concatenate([2 * x[0] - x[p:0:-1], x, 2 * x[-1] - x[-2 : -p - 2 : -1]])
+    y, _ = signal.sosfilt(sos, ext, zi=zi * ext[0])
+    y = y[::-1]
+    y, _ = signal.sosfilt(sos, y, zi=zi * y[0])
+    return y[::-1][p:-p]
+
+
+@pytest.mark.parametrize("cle", ["0.16|15|1", "0.5|70|1", "2|35|0", "1|30|0"])
+def test_algorithme_du_navigateur_egal_a_sosfiltfilt(cle):
+    r = gfs.calculer()["reglages"][cle]
+    x = np.random.default_rng(1).standard_normal(5000).cumsum()
+    attendu = signal.sosfiltfilt(np.array(r["sos"]), x)
+    assert np.max(np.abs(_filtfilt_comme_le_navigateur(r, x) - attendu)) < 1e-9 * np.max(
+        np.abs(attendu)
+    )
+
+
+def test_reglages_proposes():
+    t = json.loads(gfs.FICHIER.read_text(encoding="utf-8"))
+    assert t["fs_Hz"] == 256
+    assert len(t["reglages"]) == 4 * 4 * 2
+    f = charger_lecture()["filtres"]
+    assert gfs.cle(f["passe_haut_Hz"], f["passe_bas_Hz"], True) in t["reglages"]
+
+
+def test_references_hors_du_depot(tmp_path):
+    with pytest.raises(SystemExit):
+        grf.generer(RACINE_DEPOT / "tmp_refs")
+    grf.generer(tmp_path)
+    index = json.loads((tmp_path / "references.json").read_text())
+    assert len(index["references"]) == 32
+    assert (tmp_path / "signal.f64").stat().st_size == 8 * index["n"]
+
+
+def test_paquet_demo(tmp_path):
+    with pytest.raises(SystemExit):
+        gpd.generer(RACINE_DEPOT / "tmp_demo")
+    r = gpd.generer(tmp_path)
+    p = relec.ouvrir_paquet(r["chemin"], gpd.MOT_DE_PASSE_DEMO.lower().replace("-", " "))
+    plan = p.index["plan"]
+    assert [ligne["bloc"] for ligne in plan] == list(gpd.BLOCS)
+    assert all(ligne["entrainement"] == (ligne["bloc"] == 0) for ligne in plan)
+    assert p.index["lecteur"] == gpd.LECTEUR_DEMO
+    assert cp.motifs_interdits(json.dumps(p.index)) == []
+    lecture = p.index["config_lecture"]
+    marge = lecture["fenetre_affichee_s"][1] + lecture["marge_filtre_s"]
+    for ligne in plan:
+        meta, donnees = p.segment(ligne["store_id"])
+        assert meta["i_t0"] == round(marge * 256)
+        assert meta["n_utile"] >= round((2 * marge + meta["duree_stim_s"]) * 256) - 1
+        assert np.abs(donnees[:8, : meta["n_utile"]]).max() > 0
+    with pytest.raises(relec.MotDePasseIncorrect):
+        relec.ouvrir_paquet(r["chemin"], "ABCD-EFGH-JKLM-NPQR")

@@ -180,7 +180,7 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 - Il produit `paquets/paquet_L1_phase1.relec` et `paquets/paquet_L2_phase1.relec`, puis les mêmes pour la phase 2, tous en une fois. Ceux de la phase 2 ne sont distribués que plus tard. Chaque paquet contient tous les segments de la phase et le plan de lecture de ce lecteur, en plus des segments d'entraînement en phase 1. Chaque paquet a son propre mot de passe.
 - Après la construction, il fait les contrôles du § 4.9 et supprime les paquets si l'un d'eux échoue. Il n'affiche aucun mot de passe en console.
 - Plus tard, `paquet_CONS_phaseX.relec`, produit par `discordances.py` (§ 7).
-- Un `paquet_demo.relec`, **synthétique**, sert aux essais. Il est généré à la construction du site, avec le mot de passe `demo`.
+- Un `paquet_demo.relec`, **synthétique**, sert aux essais (`outils/generer_paquet_demo.py`). Il est généré à la construction du site. Son mot de passe de démonstration a le format du § 1.4 ; il est affiché sur l'écran de démo et tapé par l'utilisateur, pour que la démo fasse suivre le vrai parcours.
 
 ### 4.7 Dossier secret (`relecture_secret\`, sur le PC de Grégoire, hors du dépôt)
 
@@ -258,7 +258,7 @@ Il contient :
   - **profil** : code (lu dans le paquet), initiales, spécialité, années de lecture d'EEG, EEG de réanimation lus par mois, DIU d'EEG (oui ou non) ;
   - **calibration de l'écran** : on ajuste un rectangle à la largeur d'une carte bancaire (85,60 mm), ce qui donne des pixels CSS par mm. Le zoom du navigateur doit être à 100 %. Si le zoom ou le `devicePixelRatio` change, l'application demande une nouvelle calibration ;
   - **consignes** (annexe A), à lire et à valider.
-- **Mode démo** : un bouton charge `paquet_demo.relec` (synthétique), pour essayer l'outil sans aucune donnée réelle.
+- **Mode démo** : un bouton charge `paquet_demo.relec` (synthétique) depuis le site, pour essayer l'outil sans aucune donnée réelle. Le mot de passe de démonstration est affiché à l'écran, et l'utilisateur le tape.
 
 ### 6.2 Entraînement
 
