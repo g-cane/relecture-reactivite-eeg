@@ -418,3 +418,7 @@ kbd {
   font-weight: 400;
   font-size: 0.85rem;
 }
+
+.ouverture .import label {
+  display: block;
+}
