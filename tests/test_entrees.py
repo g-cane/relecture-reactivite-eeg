@@ -346,6 +346,16 @@ def test_jointure_insensible_a_l_ordre_des_lignes(base_synthetique, candidats, t
     assert (t["fin_s"] >= t["onset_s"]).all()
 
 
+def test_debut_non_arrondi(candidats):
+    """L'arrondi au millième ne sert qu'à la clé : un début calé sur un échantillon
+    et une durée nulle donnent fin = début, sans durée négative."""
+    t = candidats.table
+    sous_ms = (t["onset_s"] * 1000 - t["onset_ms"]).abs() > 1e-6
+    nulles = t["duree_stim_s"] == 0
+    assert (sous_ms & nulles).any()
+    assert (t["duree_stim_s"] >= 0).all()
+
+
 def test_metadonnees_en_double_contradictoires_refusees(base_synthetique, tmp_path):
     racine = _copie_pipeline(base_synthetique, tmp_path)
     chemin = chemin_table(racine, "epochs_faux")

@@ -262,7 +262,10 @@ def test_fantomes(base_synthetique, dossier_base: Path):
         }
         lignes = faux[faux["file"] == f"{e['eeg']}.edf"]
         assert len(lignes) >= 5
-        assert set(lignes["duree_annot_s"].round(3)) <= durees_reelles
+        # Débuts calés sur un échantillon, pas sur la milliseconde.
+        n_ech = lignes["onset_s"] * e["fs"]
+        assert ((n_ech - n_ech.round()).abs() < 1e-3).all()
+        assert set(lignes["duree_annot_s"].round(3)) <= durees_reelles | {0.0}
         # Un fantôme ne recouvre aucune annotation (± 20 s).
         for f in e["fantomes"]:
             for ev in e["evenements"]:

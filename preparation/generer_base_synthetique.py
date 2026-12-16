@@ -203,6 +203,11 @@ def _placer_evenements(rng: np.random.Generator, profil: ProfilEEG, i: int) -> N
         evenements.append(
             Evenement("appel", round(profil.duree_s - 30.0, 3), 4.0, "appel prénom", analyse=True)
         )
+    if i == 2:  # EEG 2 : une époque rejetée par le pipeline pour chaque type
+        for t_stim in TYPES_STIM:
+            ev = next((e for e in evenements if e.classe == t_stim), None)
+            if ev is not None:
+                ev.analyse, ev.reponse = False, None
     profil.evenements = evenements
 
     # Fantômes du pipeline : instants loin de toute annotation, durée empruntée
@@ -214,8 +219,11 @@ def _placer_evenements(rng: np.random.Generator, profil: ProfilEEG, i: int) -> N
     n_cible = max(5, 3 * n_vrais) if durees_reelles else 0  # rien à emprunter : aucun fantôme
     while len(fantomes) < n_cible and essais < 10_000:
         essais += 1
-        duree = float(rng.choice(durees_reelles))
-        onset = round(float(rng.uniform(5.0, profil.duree_s - 5.0 - duree)), 3)
+        # Comme dans le pipeline : souvent une durée nulle, et un début calé sur un
+        # échantillon (pas sur la milliseconde).
+        duree = 0.0 if rng.random() < 0.4 else float(rng.choice(durees_reelles))
+        u = float(rng.uniform(5.0, profil.duree_s - 5.0 - duree))
+        onset = round(u * profil.fs) / profil.fs
         occupe = evenements + fantomes
         if any(
             onset < e.onset_s + e.duree_s + 20.0 and e.onset_s < onset + duree + 20.0
@@ -425,7 +433,11 @@ def _ecrire_edf(rng: np.random.Generator, profil: ProfilEEG, chemin: Path) -> No
 
 
 def _avec_bruit_flottant(rng, x: float) -> float:
-    """Ajoute parfois une erreur d'arrondi : l'appariement se fait au millième."""
+    """Ajoute parfois une erreur d'arrondi : l'appariement se fait au millième.
+    Un instant calé sur un échantillon est laissé tel quel (il peut tomber pile
+    sur une demi-milliseconde)."""
+    if abs(x * 1000.0 - round(x * 1000.0)) > 1e-6:
+        return x
     return x + float(rng.choice([0.0, 0.0, 1e-7, -1e-7]))
 
 
@@ -459,10 +471,11 @@ def _tables(rng: np.random.Generator, profils: list[ProfilEEG]) -> dict[str, pd.
         n_episode = {"vrai": 0, "faux": 0}
         for e in examines:
             ok = e.analyse if e.classe in TYPES_STIM else e.fenetre_valide
+            debut = _avec_bruit_flottant(rng, e.onset_s)
             ligne = {
                 "file": f"{p.eeg}.edf",
-                "onset_s": _avec_bruit_flottant(rng, e.onset_s),
-                "fin": round(e.onset_s + e.duree_s, 3),
+                "onset_s": debut,
+                "fin": debut + e.duree_s,
                 "duree_annot_s": e.duree_s,
                 "episode_ok": ok,
                 "n_ok_pre": int(rng.integers(2, 5)) if ok else int(rng.integers(0, 2)),

@@ -231,7 +231,7 @@ class Tables:
     episodes: pd.DataFrame  # + colonne onset_ms
     inventaire: pd.DataFrame  # colonnes normalisées : eeg, onset_s, classe, duree_s, ignoree
     eeg_inclus: pd.DataFrame
-    meta: pd.DataFrame  # métadonnées des époques : source, eeg, onset_ms, fin, …
+    meta: pd.DataFrame  # métadonnées des époques : source, eeg, onset_ms, onset_s, fin, …
 
 
 def lire_tables(racine: Path, dossier_epochs: Path | None = None) -> Tables:
@@ -264,6 +264,7 @@ def lire_tables(racine: Path, dossier_epochs: Path | None = None) -> Tables:
                     "source": k,
                     "eeg": df["file"].map(cle_eeg),
                     "onset_ms": df["onset_s"].map(onset_ms),
+                    "onset_s": df["onset_s"].astype(float),
                     "fin": df["fin"].astype(float),
                     "duree_annot_s": df["duree_annot_s"].astype(float),
                     "episode_ok": _booleen(df["episode_ok"]),
@@ -368,7 +369,7 @@ def controles_appariement(tables: Tables) -> dict[str, int]:
     vrais_e = set(cles_e[vrais])
     vrais_inclus = set(cles_e[vrais & e["eeg"].isin(inclus)])
     stims_r = set(cles_r)
-    ecart_fin = (meta["fin"] - (meta["onset_ms"] / 1000.0 + meta["duree_annot_s"])).abs()
+    ecart_fin = (meta["fin"] - (meta["onset_s"] + meta["duree_annot_s"])).abs()
     ecart_fin = ecart_fin.fillna(np.inf)  # une valeur manquante compte comme un écart
     return {
         "rangs : lignes sans métadonnées": int((~cles_r.isin(cles_meta)).sum()),
@@ -395,7 +396,7 @@ def diagnostic_durees(tables: Tables) -> dict[str, dict[str, int]]:
     sortie = {}
     for k in (*TYPES_STIM, "faux"):
         g = m[m["source"] == k]
-        d = g["fin"] - g["onset_ms"] / 1000.0
+        d = g["fin"] - g["onset_s"]
         sortie[k] = {
             "analysés": len(g),
             "fin manquante": int(g["fin"].isna().sum()),
@@ -467,7 +468,7 @@ class Candidats:
 
 def verifier_fins(joint: pd.DataFrame) -> None:
     """Contrôle des lignes jointes : fin ≥ onset_s partout (erreur, et non assert)."""
-    avant = joint["fin_s"] < joint["onset_s"] - 1e-6
+    avant = joint["fin_s"] < joint["onset_s"]
     if avant.any():
         n = joint.loc[avant, "source"].value_counts().sort_index()
         raise ErreurEntrees(
@@ -479,11 +480,12 @@ def verifier_fins(joint: pd.DataFrame) -> None:
 def construire_candidats(tables: Tables, dossier_edf: Path, lire_edf=lire_info_edf) -> Candidats:
     """Épisodes analysés (présents dans les épisodes du pipeline), avec leur éligibilité (§ 4.1)."""
     cands = episodes_analyses(tables)
-    cands["onset_s"] = cands["onset_ms"] / 1000.0
     meta = _sans_doublons(
-        tables.meta[[*CLE_JOINTURE, "fin", "episode_ok", "fs_orig"]], "métadonnées"
+        tables.meta[[*CLE_JOINTURE, "onset_s", "fin", "episode_ok", "fs_orig"]], "métadonnées"
     )
     cands = joindre(cands, meta, "métadonnées")
+    # onset_ms ne sert qu'à la clé : début et fin viennent de la même ligne de métadonnées.
+    cands["onset_s"] = cands["onset_s"].fillna(cands["onset_ms"] / 1000.0)
     cands["fin_s"] = cands["fin"].astype(float)
     verifier_fins(cands)
     cands["duree_stim_s"] = cands["fin_s"] - cands["onset_s"]
