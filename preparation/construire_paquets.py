@@ -32,7 +32,13 @@ import pandas as pd
 
 from outils.verifier_absence_donnees import masquer
 from preparation import relec
-from preparation.config import RACINE_DEPOT, ErreurConfig, dans_le_depot, lire_config
+from preparation.config import (
+    RACINE_DEPOT,
+    ErreurConfig,
+    dans_le_depot,
+    fenetre_echantillons,
+    lire_config,
+)
 from preparation.extraction import quantifier
 from preparation.preparer_segments import (
     VERSION_CODE,
@@ -138,12 +144,18 @@ def verifier_entrees(secret: Path, dossier_engagements: Path) -> dict[int, dict]
 # Lecture du cache et du plan
 
 
-class Cache:
-    """Accès paresseux au cache h5 d'une phase (un segment à la fois)."""
+# Tolérance d'arrondi (échantillons) entre la fenêtre extraite et la fenêtre du paquet.
+TOLERANCE_ECHANTILLONS = 2
 
-    def __init__(self, chemin: Path, resolution_uV: float) -> None:
+
+class Cache:
+    """Accès paresseux au cache h5 d'une phase (un segment à la fois).
+
+    Chaque segment du paquet est la fenêtre fixe ``fenetre_echantillons`` autour du
+    début de la stimulation : mêmes ``i_t0``, ``n_utile`` et ``n_total`` pour tous."""
+
+    def __init__(self, chemin: Path, resolution_uV: float, lecture: dict) -> None:
         self._f = h5py.File(chemin, "r")
-        self.n_total = int(self._f.attrs["n_total"])
         self.fs = float(self._f.attrs["fs"])
         p = self._f["presentations"]
         self.segment_de = {
@@ -151,6 +163,8 @@ class Cache:
             for s, g in zip(p["store_id"][()], p["segment_id"][()], strict=True)
         }
         self.resolution = resolution_uV
+        self.avant, self.apres = fenetre_echantillons(lecture)
+        self.n_total = self.avant + self.apres
 
     def fermer(self) -> None:
         self._f.close()
@@ -160,35 +174,42 @@ class Cache:
 
     def attributs(self, seg_id: str) -> dict:
         d = self._f["segments"][seg_id]
-        return {
-            "i_t0": int(d.attrs["i_t0"]),
-            "duree_stim_s": float(d.attrs["duree_stim_s"]),
-            "n_utile": int(d.attrs["n_utile"]),
-        }
+        return {"i_t0": int(d.attrs["i_t0"]), "n_utile": int(d.attrs["n_utile"])}
 
     def brut(self, store_id: str) -> tuple[np.ndarray, list[str], dict]:
-        d = self._f["segments"][self.segment_de[store_id]]
-        attrs = {k: d.attrs[k] for k in ("i_t0", "duree_stim_s", "n_utile")}
-        return d[()], [str(v) for v in d.attrs["voies"]], attrs
+        seg_id = self.segment_de[store_id]
+        d = self._f["segments"][seg_id]
+        return d[()], [str(v) for v in d.attrs["voies"]], self.attributs(seg_id)
+
+    def fenetre(self, store_id: str) -> tuple[np.ndarray, list[str]]:
+        """Signal du cache (µV) sur la fenêtre fixe autour du début de la stimulation."""
+        x, voies, a = self.brut(store_id)
+        n, i_t0 = int(a["n_utile"]), int(a["i_t0"])
+        debut, fin = i_t0 - self.avant, i_t0 + self.apres
+        manque_avant, manque_apres = max(0, -debut), max(0, fin - n)
+        if max(manque_avant, manque_apres) > TOLERANCE_ECHANTILLONS:
+            raise ErreurPaquets("un segment du cache ne couvre pas la fenêtre du paquet")
+        y = x[:, max(0, debut) : min(n, fin)]
+        if manque_avant or manque_apres:
+            y = np.pad(y, ((0, 0), (manque_avant, manque_apres)), mode="edge")
+        return y, voies
 
     def segment(self, store_id: str) -> relec.SegmentClair:
-        x, voies, attrs = self.brut(store_id)
+        x, voies = self.fenetre(store_id)
         q, echelles = quantifier(x, self.resolution)
         donnees = np.zeros((relec.N_VOIES, self.n_total), dtype=np.int16)
         ech = [1.0] * relec.N_VOIES
-        n = int(attrs["n_utile"])
         for i, v in enumerate(voies):
             k = relec.VOIES.index(v)
-            donnees[k, :n] = q[i, :n]
+            donnees[k] = q[i]
             ech[k] = float(echelles[i])
         return relec.SegmentClair(
             store_id=store_id,
             donnees=donnees,
             echelles_uV=ech,
             ecg_present="ECG" in voies,
-            i_t0=int(attrs["i_t0"]),
-            duree_stim_s=float(attrs["duree_stim_s"]),
-            n_utile=n,
+            i_t0=self.avant,
+            n_utile=self.n_total,
             fs=self.fs,
         )
 
@@ -197,19 +218,20 @@ def compatibilite_lecture(cache: Cache, lecture: dict) -> list[str]:
     """Écarts entre ``config_lecture.yaml``, lu maintenant, et le cache extrait à la préparation.
 
     La fréquence doit être la même, et chaque segment doit couvrir la fenêtre affichée
-    plus la marge de filtrage, avant le début et après la fin de la stimulation.
+    plus la marge de filtrage, avant et après le début de la stimulation.
     """
     fs = float(lecture["fs_cible_Hz"])
     if abs(cache.fs - fs) > 1e-9:
         return [f"fs_cible_Hz ({fs:g}) différent de celui du cache ({cache.fs:g})"]
-    avant_min = -float(lecture["fenetre_affichee_s"][0]) + float(lecture["marge_filtre_s"])
-    apres_min = float(lecture["fenetre_affichee_s"][1]) + float(lecture["marge_filtre_s"])
     n_courts = 0
     for seg_id in cache.ids_segments():
         a = cache.attributs(seg_id)
-        avant = a["i_t0"] / fs
-        apres = (a["n_utile"] - a["i_t0"]) / fs - a["duree_stim_s"]
-        if avant < avant_min - 2 / fs or apres < apres_min - 2 / fs:
+        avant = a["i_t0"]
+        apres = a["n_utile"] - a["i_t0"]
+        if (
+            avant < cache.avant - TOLERANCE_ECHANTILLONS
+            or apres < cache.apres - TOLERANCE_ECHANTILLONS
+        ):
             n_courts += 1
     if n_courts:
         return [
@@ -270,9 +292,12 @@ def controler_paquet(
     for sid, meta, donnees in p.segments():
         for m in motifs_interdits(json.dumps(meta)):
             ecarts.append(f"{nom} : {m} dans les métadonnées d'un segment")
-        x, voies, attrs = cache.brut(sid)
-        n = int(attrs["n_utile"])
-        if meta["n_utile"] != n or meta["i_t0"] != int(attrs["i_t0"]):
+        if sorted(meta) != sorted(relec.CLES_META):
+            ecarts.append(f"{nom} : métadonnées d'un segment non conformes")
+            continue
+        x, voies = cache.fenetre(sid)
+        n = cache.n_total
+        if (meta["n_utile"], meta["i_t0"], meta["n_total"]) != (n, cache.avant, n):
             ecarts.append(f"{nom} : métadonnées d'un segment différentes du cache")
             continue
         ech = np.array(meta["echelles_uV"])
@@ -304,7 +329,7 @@ def construire(config, dossier_engagements: Path, forcer: bool = False) -> dict:
     lecture = config.lecture
     incompatibles = []
     for phase in PHASES:
-        cache = Cache(secret / f"cache_signaux_phase{phase}.h5", 1.0)
+        cache = Cache(secret / f"cache_signaux_phase{phase}.h5", 1.0, lecture)
         try:
             incompatibles += [f"phase {phase} : {e}" for e in compatibilite_lecture(cache, lecture)]
         finally:
@@ -331,7 +356,7 @@ def construire(config, dossier_engagements: Path, forcer: bool = False) -> dict:
     resumes: dict[str, relec.ResumePaquet] = {}
     ecarts: list[str] = []
     for phase in PHASES:
-        cache = Cache(secret / f"cache_signaux_phase{phase}.h5", resolution)
+        cache = Cache(secret / f"cache_signaux_phase{phase}.h5", resolution, lecture)
         try:
             for lecteur in LECTEURS:
                 nom = nom_paquet(lecteur, phase)

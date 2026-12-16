@@ -11,17 +11,12 @@ export interface Bornes {
 }
 
 /**
- * Navigation bornée à [−avant ; fin + après] : la page entière reste dans cet
- * intervalle (fin = fin de la stimulation, t = durée).
+ * Navigation bornée à [−avant ; +après] autour du début de la stimulation (t = 0),
+ * la même pour tous les segments : la page entière reste dans cet intervalle.
  */
-export function bornesPage(
-  dureeStimS: number,
-  avantS: number,
-  apresS: number,
-  pageS: number,
-): Bornes {
+export function bornesPage(avantS: number, apresS: number, pageS: number): Bornes {
   const min = -avantS;
-  return { min, max: Math.max(min, dureeStimS + apresS - pageS) };
+  return { min, max: Math.max(min, apresS - pageS) };
 }
 
 export function borner(debutS: number, b: Bornes): number {

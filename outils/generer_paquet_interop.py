@@ -47,7 +47,6 @@ def generer(dossier: Path) -> dict:
             + [0.7 if ecg else 1.0],
             ecg_present=ecg,
             i_t0=int(rng.integers(0, n_utile)),
-            duree_stim_s=round(float(rng.uniform(0, 12)), 3),
             n_utile=n_utile,
         )
     ids = list(segments)
@@ -88,7 +87,6 @@ def generer(dossier: Path) -> dict:
                 "ecg_present": s.ecg_present,
                 "echelles_uV": s.echelles_uV,
                 "i_t0": s.i_t0,
-                "duree_stim_s": s.duree_stim_s,
                 "n_utile": s.n_utile,
                 "n_total": N_TOTAL,
             }

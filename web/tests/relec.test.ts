@@ -76,9 +76,11 @@ describe("interopérabilité Python → WebCrypto", () => {
         ecg_present: attendu.ecg_present,
         echelles_uV: attendu.echelles_uV,
         i_t0: attendu.i_t0,
-        duree_stim_s: attendu.duree_stim_s,
         n_utile: attendu.n_utile,
       });
+      expect(Object.keys(s.meta).sort()).toEqual(
+        ["ecg_present", "echelles_uV", "fs", "i_t0", "n_total", "n_utile", "store_id", "voies"].sort(),
+      );
       s.effacer();
       expect(s.donnees.every((v) => v === 0)).toBe(true);
     }

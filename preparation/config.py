@@ -56,6 +56,16 @@ def charger_lecture() -> dict:
     return yaml.safe_load(FICHIER_LECTURE.read_text(encoding="utf-8"))
 
 
+def fenetre_echantillons(lecture: dict) -> tuple[int, int]:
+    """Échantillons transmis avant et après le début de la stimulation : fenêtre affichée
+    (relative au début) plus la marge de filtrage, la même pour tous les segments."""
+    fs = float(lecture["fs_cible_Hz"])
+    marge = float(lecture["marge_filtre_s"])
+    avant = int(round((-float(lecture["fenetre_affichee_s"][0]) + marge) * fs))
+    apres = int(round((float(lecture["fenetre_affichee_s"][1]) + marge) * fs))
+    return avant, apres
+
+
 def _part(d: dict, cle: str, ou: str, borne_haute: float = 1.0) -> float:
     v = d.get(cle)
     if isinstance(v, bool) or not isinstance(v, int | float):

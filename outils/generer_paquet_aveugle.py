@@ -35,9 +35,8 @@ from preparation.generer_base_synthetique import generer as generer_base
 
 NOM_VERITE = "verite_aveugle.json"
 # Colonnes de la clé que l'application connaît légitimement (identifiants publics,
-# phase, bloc, et la durée de stimulation, qu'elle dessine) ; toutes les autres sont
-# secrètes et ne doivent apparaître nulle part.
-COLONNES_PUBLIQUES = frozenset({"presentation_id", "store_id", "phase", "bloc", "duree_stim_s"})
+# phase, bloc) ; toutes les autres sont secrètes et ne doivent apparaître nulle part.
+COLONNES_PUBLIQUES = frozenset({"presentation_id", "store_id", "phase", "bloc"})
 # Catégories dont le libellé ne doit apparaître nulle part (l'entraînement est
 # signalé comme tel aux relecteurs, § 6.2).
 CATEGORIES_SECRETES = ("appel", "clap", "pince", "fantome")
@@ -87,12 +86,10 @@ def generer(dossier: Path) -> dict:
                 }
             )
             for sid, meta, _ in p.segments():
-                segments[sid] = {
-                    "duree_stim_s": meta["duree_stim_s"],
-                    "ecg_present": meta["ecg_present"],
-                }
+                segments[sid] = {"ecg_present": meta["ecg_present"]}
     for ligne in cle.to_dict("records"):
         s = segments[ligne["store_id"]]
+        s["duree_stim_s"] = float(ligne["duree_stim_s"])
         s["categorie"] = ligne["categorie"]
         s["presentation_id"] = ligne["presentation_id"]
         s["doublon"] = ligne["doublon_de"] != ""

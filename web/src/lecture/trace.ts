@@ -63,7 +63,6 @@ const COULEURS = {
   grilleForte: "#c4c4c4",
   separateur: "#555555",
   trace: "#000000",
-  bande: "#ececec",
   marqueur: "#1f3f8f",
   texte: "#222222",
   axe: "#f4f5f7",
@@ -82,7 +81,7 @@ export interface Ligne {
 export interface Disposition {
   gauche: number;
   largeur: number;
-  /** Haut et hauteur de la zone des traces (grille, bande Stim, marqueur). */
+  /** Haut et hauteur de la zone des traces (grille, marqueur). */
   haut: number;
   hauteur: number;
   /** Haut de la bande des graduations du temps. */
@@ -197,12 +196,6 @@ export function dessiner(ctx: Pinceau, s: SignalPrepare, p: ParametresTrace): Di
   ctx.rect(d.gauche, 0, d.largeur, bas);
   ctx.clip();
 
-  // Bande de stimulation (durée positive seulement).
-  if (s.dureeStimS > 0) {
-    ctx.fillStyle = COULEURS.bande;
-    ctx.fillRect(x(0), d.haut, x(s.dureeStimS) - x(0), d.hauteur);
-  }
-
   // Grille verticale : une ligne par seconde, plus marquée toutes les 5 s.
   ctx.lineWidth = 1;
   for (let t = Math.ceil(p.debutS); t <= p.debutS + p.pageS; t++) {
@@ -234,21 +227,13 @@ export function dessiner(ctx: Pinceau, s: SignalPrepare, p: ParametresTrace): Di
     ctx.stroke();
   }
 
-  // Marqueur « Stim » à t = 0, et fin de stimulation en pointillé.
+  // Marqueur « Stim » à t = 0, seul repère de la stimulation.
   ctx.strokeStyle = COULEURS.marqueur;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x(0), d.haut - 4);
   ctx.lineTo(x(0), bas);
   ctx.stroke();
-  if (s.dureeStimS > 0) {
-    ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    ctx.moveTo(x(s.dureeStimS), d.haut);
-    ctx.lineTo(x(s.dureeStimS), bas);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
   ctx.fillStyle = COULEURS.marqueur;
   ctx.font = "bold 12px system-ui, sans-serif";
   ctx.textAlign = "center";

@@ -53,7 +53,6 @@ export interface OptionsEcran {
   position: Position;
   signal: PreparateurSignal;
   ecgPresent: boolean;
-  dureeStimS: number;
   panneau: HTMLElement;
   surEvenement?: (e: EvenementLecture) => void;
   surReprendre?: () => void;
@@ -241,7 +240,7 @@ export class EcranLecture {
 
   #bornes(): Bornes {
     const [avant, apres] = this.#o.config.fenetre_affichee_s;
-    return bornesPage(this.#o.dureeStimS, -avant, apres, this.#o.reglages.pageS);
+    return bornesPage(-avant, apres, this.#o.reglages.pageS);
   }
 
   #construireMenuFiltres(): HTMLElement {
@@ -390,8 +389,7 @@ export class EcranLecture {
     const [avant, apres] = this.#o.config.fenetre_affichee_s;
     this.#frise.dessiner({
       minS: avant,
-      maxS: this.#o.dureeStimS + apres,
-      dureeStimS: this.#o.dureeStimS,
+      maxS: apres,
       debutS: this.#debutS,
       pageS: r.pageS,
     });

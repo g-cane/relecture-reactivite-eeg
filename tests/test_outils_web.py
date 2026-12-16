@@ -69,12 +69,14 @@ def test_paquet_demo(tmp_path):
     assert p.index["lecteur"] == gpd.LECTEUR_DEMO
     assert cp.motifs_interdits(json.dumps(p.index)) == []
     lecture = p.index["config_lecture"]
-    marge = lecture["fenetre_affichee_s"][1] + lecture["marge_filtre_s"]
+    avant = -lecture["fenetre_affichee_s"][0] + lecture["marge_filtre_s"]
+    apres = lecture["fenetre_affichee_s"][1] + lecture["marge_filtre_s"]
     for ligne in plan:
         meta, donnees = p.segment(ligne["store_id"])
-        assert meta["i_t0"] == round(marge * 256)
-        assert meta["n_utile"] >= round((2 * marge + meta["duree_stim_s"]) * 256) - 1
-        assert np.abs(donnees[:8, : meta["n_utile"]]).max() > 0
+        assert sorted(meta) == sorted(relec.CLES_META)
+        assert meta["i_t0"] == round(avant * 256)
+        assert meta["n_utile"] == meta["n_total"] == round((avant + apres) * 256)
+        assert np.abs(donnees[:8]).max() > 0
     with pytest.raises(relec.MotDePasseIncorrect):
         relec.ouvrir_paquet(r["chemin"], "ABCD-EFGH-JKLM-NPQR")
 

@@ -7,7 +7,7 @@ import { type ReponseEnregistree, Session } from "../src/session/session";
 function index(): Index {
   const blocs = [0, 0, 1, 1, 1, 2, 2];
   return {
-    version_format: "1",
+    version_format: "2",
     id_paquet: "p",
     lecteur: "L1",
     phase: 1,

@@ -162,18 +162,18 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 
 ### 4.5 Extraction du signal
 
-- Lecture avec `mne.io.read_raw_edf`, en ne gardant que les voies utiles et la fenêtre [début − 45 s ; fin + 45 s].
+- Lecture avec `mne.io.read_raw_edf`, en ne gardant que les voies utiles et la fenêtre [début − 45 s ; fin + 45 s], gardée telle quelle dans le cache du dossier secret.
 - Rééchantillonnage à **256 Hz** si la fréquence d'origine diffère, avec un filtre anti-repliement (`resample_poly`). Les EDF de l'étude sont à 256 Hz (`fs_orig`) : c'est une sécurité.
 - Stockage **en référence d'enregistrement**, la moyenne étant retirée sur chaque voie. Les montages et les filtres sont calculés par l'application.
 - Quantification en **int16**, avec une échelle par voie et par segment (en µV par pas). La résolution doit être de 0,1 µV ou mieux, sauf si l'amplitude l'interdit, ce qu'on consigne.
-- **Remplissage à une longueur commune** : 90 s plus la plus longue durée de stimulation. Ainsi, tous les segments ont exactement la même taille, ce qui empêche de distinguer un fantôme, un type ou un doublon par la taille. La longueur utile est stockée **dans la partie chiffrée**.
-- Métadonnées de chaque segment, toutes chiffrées et **rien d'autre** :
+- **Fenêtre fixe dans le paquet** : `construire_paquets.py` découpe dans le cache, pour chaque segment, la même fenêtre autour du **début** de la stimulation : la fenêtre affichée (`fenetre_affichee_s`, relative au début) plus la marge de filtrage de chaque côté, soit [début − 45 s ; début + 45 s]. Tous les segments ont ainsi exactement la même taille, le même `i_t0` et la même longueur utile, ce qui empêche de distinguer un fantôme, un type ou un doublon par la taille ou par la géométrie. Aucun nouveau tirage ni aucune nouvelle extraction : le cache couvre cette fenêtre, ce que le script vérifie avant de construire.
+- Métadonnées de chaque segment, toutes chiffrées et **rien d'autre** (l'application refuse un segment qui en porte d'autres) :
+  - `store_id` ;
   - `fs` (256) ;
-  - les voies canoniques : `Fp1, Fp2, T3, C3, C4, T4, O1, O2`, et `ECG` si elle existe ;
+  - les voies canoniques : `Fp1, Fp2, T3, C3, C4, T4, O1, O2`, et `ECG` si elle existe, avec `ecg_present` ;
   - les échelles ;
-  - `i_t0` ;
-  - `duree_stim_s` ;
-  - `n_utile`.
+  - `i_t0`, `n_utile` et `n_total`, identiques pour tous les segments.
+- La durée de la stimulation n'est **pas** transmise à l'application : elle reste uniquement dans la clé secrète (`onset_s`, `fin_s`).
 
 ### 4.6 Paquets produits
 
@@ -282,9 +282,9 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
   - 10 s ou 30 s, avec un bouton « 10 s / 30 s » ou la touche `P` ; 10 s par défaut ;
   - à l'ouverture, la page est **centrée sur t = 0** ;
   - les flèches `←` et `→` passent à la page précédente ou suivante, `Maj` + flèche avance d'une demi-page, et `Origine` recentre la page ;
-  - la navigation est bornée à [−40 s ; fin + 40 s].
+  - la navigation est bornée à [−40 s ; +40 s] autour du début de la stimulation, pour tous les segments (`fenetre_affichee_s`) ; la frise de position couvre le même intervalle.
 - **Temps** : axe en secondes relatives, de −40 à +40, avec une grille verticale toutes les secondes. La base de temps effective est affichée en mm/s.
-- **Marqueur** : une ligne verticale « Stim » à t = 0. Si la durée est positive, une bande gris clair va jusqu'à la fin, marquée par une ligne en pointillé. Le style est le même pour tous les segments.
+- **Marqueur** : une seule ligne verticale « Stim » à t = 0 (début de la stimulation), sans bande ni ligne de fin. Le marqueur, l'axe et la frise sont strictement identiques pour tous les segments.
 - **Sensibilité** :
   - **10 µV/mm à l'ouverture**, avec la valeur en cours **affichée en permanence** (« Sensibilité : 10 µV/mm ») ;
   - modifiable par une liste déroulante, par des boutons `+` / `−` ou par `↑` / `↓`, avec les paliers 3, 5, 7, 10, 15, 20, 30, 50, 70 et 100 µV/mm ;
@@ -449,8 +449,8 @@ relecture-reactivite-eeg/
 - **Interopérabilité du chiffrement** : un paquet produit par Python se déchiffre dans le navigateur, et un mauvais mot de passe est refusé proprement.
 - **Aucun réseau** : pendant tout le parcours, aucune requête ne sort de l'origine du site (Playwright surveille le réseau).
 - **Aveugle** : des paquets construits par le vrai chemin de préparation, à partir de la base synthétique (`outils/generer_paquet_aveugle.py`), contiennent vrais segments de plusieurs types, fantômes, doublons et ancres. Les tests vérifient que rien ne permet de les distinguer :
-  - côté paquets (`tests/test_aveugle.py`) : tous les blocs chiffrés ont la même taille ; les identifiants ont tous le même format, les blocs sont rangés au hasard et l'index les liste triés ; aucune colonne de la clé secrète n'apparaît dans l'en-tête, l'index ou les métadonnées des segments ;
-  - côté application (`web/tests/navigateur/aveugle.spec.ts`, chaque paquet lu en entier) : le DOM (textes, attributs, classes, `data-*`, titres) est identique d'une présentation à l'autre, à contexte public égal ; le dessin du marqueur et de la bande ne dépend que de la durée de stimulation ; IndexedDB, localStorage, sessionStorage, journal, exports et console ne contiennent aucune clé ni valeur de la clé secrète, et la structure des entrées ne varie pas selon la catégorie.
+  - côté paquets (`tests/test_aveugle.py`) : tous les blocs chiffrés ont la même taille ; les identifiants ont tous le même format, les blocs sont rangés au hasard et l'index les liste triés ; aucune colonne de la clé secrète n'apparaît dans l'en-tête, l'index ou les métadonnées des segments ; la géométrie des segments (`fs`, `i_t0`, `n_utile`, `n_total`) est la même pour tous ;
+  - côté application (`web/tests/navigateur/aveugle.spec.ts`, chaque paquet lu en entier) : le DOM (textes, attributs, classes, `data-*`, titres) est identique d'une présentation à l'autre, à contexte public égal ; le dessin (marqueur, frise, axe) et les bornes de navigation sont strictement identiques pour toutes les présentations, que la durée de stimulation de la clé soit nulle ou positive ; IndexedDB, localStorage, sessionStorage, journal, exports et console ne contiennent aucune clé ni valeur de la clé secrète, et la structure des entrées ne varie pas selon la catégorie.
   - Le test échoue dès qu'un champ de catégorie ou de type apparaît quelque part ; il a été éprouvé en injectant de telles fuites.
 
 ## 10. Technique
@@ -506,7 +506,7 @@ Tenus **hors du dépôt**, dans le protocole daté, jusqu'à la levée d'aveugle
 ```yaml
 ecart_min_doublon_blocs: 3
 ecart_min_meme_eeg_positions: 5
-fenetre_affichee_s: [-40, 40]      # après = à partir de la fin de la stimulation ; jugement sur toute la fenêtre
+fenetre_affichee_s: [-40, 40]      # relative au début de la stimulation ; jugement sur toute la fenêtre
 marge_filtre_s: 5
 fs_cible_Hz: 256
 quantification: {type: int16, resolution_max_uV: 0.1}

@@ -25,7 +25,12 @@ import numpy as np
 from scipy import signal
 
 from preparation import relec
-from preparation.config import RACINE_DEPOT, charger_lecture, dans_le_depot
+from preparation.config import (
+    RACINE_DEPOT,
+    charger_lecture,
+    dans_le_depot,
+    fenetre_echantillons,
+)
 from preparation.extraction import quantifier
 
 NOM_PAQUET = "paquet_demo.relec"
@@ -147,18 +152,16 @@ def generer(
         raise SystemExit("le dossier de sortie doit être hors du dépôt")
     dossier.mkdir(parents=True, exist_ok=True)
     lecture = charger_lecture()
-    marge = float(lecture["fenetre_affichee_s"][1]) + float(lecture["marge_filtre_s"])
     resolution = float(lecture["quantification"]["resolution_max_uV"])
     rng = np.random.default_rng(2026)
-    i_t0 = int(round(marge * FS))
-    longueurs = [int(round((2 * marge + s.duree_stim_s) * FS)) for s in SCENARIOS]
-    n_total = max(longueurs) + 2
+    i_t0, apres = fenetre_echantillons(lecture)
+    n_total = i_t0 + apres
     segments: dict[str, relec.SegmentClair] = {}
-    for s, n in zip(SCENARIOS, longueurs, strict=True):
-        x = simuler(rng, s, n, i_t0)
+    for s in SCENARIOS:
+        x = simuler(rng, s, n_total, i_t0)
         q, echelles = quantifier(x, resolution)
         donnees = np.zeros((relec.N_VOIES, n_total), dtype=np.int16)
-        donnees[: q.shape[0], :n] = q
+        donnees[: q.shape[0]] = q
         ech = [float(e) for e in echelles] + [1.0] * (relec.N_VOIES - q.shape[0])
         sid = relec.nouvel_identifiant()
         segments[sid] = relec.SegmentClair(
@@ -167,8 +170,7 @@ def generer(
             echelles_uV=ech,
             ecg_present=s.ecg,
             i_t0=i_t0,
-            duree_stim_s=s.duree_stim_s,
-            n_utile=n,
+            n_utile=n_total,
             fs=FS,
         )
     plan = [

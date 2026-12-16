@@ -28,7 +28,6 @@ CLES_META = {
     "ecg_present",
     "echelles_uV",
     "i_t0",
-    "duree_stim_s",
     "n_utile",
     "n_total",
 }
@@ -162,6 +161,20 @@ def test_rien_de_la_cle_dans_les_paquets(aveugle):
             assert set(meta) == CLES_META
             assert meta["store_id"] == sid
             assert trouver_interdits(meta, interdits) == [], sid
+
+
+def test_geometrie_independante_de_la_duree(aveugle):
+    """Mêmes fs, i_t0, n_utile et n_total pour tous les segments, que la durée de
+    stimulation de la clé soit nulle ou positive."""
+    durees = {s["duree_stim_s"] for s in aveugle["segments"].values()}
+    assert 0.0 in durees and any(d > 0 for d in durees)
+    geometries = set()
+    for p in aveugle["paquets"]:
+        for _, meta, _ in _ouvrir(p).segments():
+            geometries.add((meta["fs"], meta["i_t0"], meta["n_utile"], meta["n_total"]))
+    assert len(geometries) == 1
+    fs, i_t0, n_utile, n_total = geometries.pop()
+    assert n_utile == n_total and 0 < i_t0 < n_total
 
 
 def test_generateur_hors_depot():

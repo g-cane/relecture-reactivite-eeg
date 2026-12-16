@@ -496,7 +496,6 @@ export class Application {
       position: this.#position(l),
       signal: this.#signal,
       ecgPresent: segment.meta.ecg_present,
-      dureeStimS: segment.meta.duree_stim_s,
       panneau: panneau.racine,
       surReprendre: () => this.#pause(false),
       surEvenement: (e) => this.#evenement(l.rang, e),

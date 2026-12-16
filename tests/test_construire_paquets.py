@@ -117,17 +117,23 @@ def test_signaux_conformes_au_cache(construits):
     mdp = _mots_de_passe(construits["secret"])
     nom = cp.nom_paquet("L2", 1)
     p = relec.ouvrir_paquet(construits["secret"] / "paquets" / nom, mdp[nom])
-    cache = cp.Cache(construits["secret"] / "cache_signaux_phase1.h5", 0.1)
+    lecture = lire_config(construits["config"]).lecture
+    cache = cp.Cache(construits["secret"] / "cache_signaux_phase1.h5", 0.1, lecture)
+    # Fenêtre fixe autour du début : (40 + 5) s de part et d'autre, à 256 Hz.
+    avant = apres = 45 * 256
     try:
         for sid in list(p.index["blocs"])[:10]:
             meta, donnees = p.segment(sid)
+            assert (meta["i_t0"], meta["n_utile"], meta["n_total"]) == (avant, 90 * 256, 90 * 256)
             x, voies, attrs = cache.brut(sid)
-            n = int(attrs["n_utile"])
+            i_t0 = int(attrs["i_t0"])
+            debut = i_t0 - avant
+            assert debut >= 0 and i_t0 + apres <= int(attrs["n_utile"])
             for i, v in enumerate(voies):
                 k = relec.VOIES.index(v)
                 e = meta["echelles_uV"][k]
-                assert np.abs(donnees[k, :n] * e - x[i, :n]).max() <= e / 2 + 1e-3
-            assert not donnees[:, n:].any()
+                attendu = x[i, debut : i_t0 + apres]
+                assert np.abs(donnees[k] * e - attendu).max() <= e / 2 + 1e-3
     finally:
         cache.fermer()
 
@@ -284,3 +290,8 @@ def test_fenetre_plus_courte_acceptee(prep, tmp_path):
     d = _copie(prep, tmp_path)
     config = _config_modifiee(d, fenetre_affichee_s=[-30, 30])
     assert cp.construire(config, d["engagements"])["ecarts"] == []
+    mdp = _mots_de_passe(d["secret"])
+    nom = cp.nom_paquet("L1", 1)
+    p = relec.ouvrir_paquet(d["secret"] / "paquets" / nom, mdp[nom])
+    for _, meta, _ in p.segments():
+        assert (meta["i_t0"], meta["n_utile"], meta["n_total"]) == (35 * 256, 70 * 256, 70 * 256)

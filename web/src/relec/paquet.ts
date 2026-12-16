@@ -10,12 +10,24 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { normaliserMotDePasse } from "./motdepasse";
 
 export const MAGIQUE = "RELEC1";
-export const VERSION_FORMAT = "1";
+export const VERSION_FORMAT = "2";
 export const KDF = "PBKDF2-SHA256";
 export const ITERATIONS_MIN = 600_000;
 export const OCTETS_IV = 12;
 export const TAILLE_ENTETE_MAX = 4096;
 export const VOIES = ["Fp1", "Fp2", "T3", "C3", "C4", "T4", "O1", "O2", "ECG"] as const;
+
+/** Métadonnées d'un segment : ces clés, et aucune autre. */
+const CLES_META = [
+  "ecg_present",
+  "echelles_uV",
+  "fs",
+  "i_t0",
+  "n_total",
+  "n_utile",
+  "store_id",
+  "voies",
+];
 
 const CLES_ENTETE = [
   "iterations",
@@ -68,7 +80,6 @@ export interface MetaSegment {
   ecg_present: boolean;
   echelles_uV: number[];
   i_t0: number;
-  duree_stim_s: number;
   n_utile: number;
   n_total: number;
 }
@@ -311,6 +322,9 @@ export class Paquet {
       throw erreurFormat();
     }
     if (
+      typeof meta !== "object" ||
+      meta === null ||
+      Object.keys(meta).sort().join(",") !== [...CLES_META].sort().join(",") ||
       meta.store_id !== storeId ||
       meta.n_total !== n_total ||
       clair.byteLength !== taille_meta + 2 * n_voies * n_total ||

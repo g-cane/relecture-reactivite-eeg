@@ -40,7 +40,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 MAGIQUE = b"RELEC1"
-VERSION_FORMAT = "1"
+VERSION_FORMAT = "2"
 KDF = "PBKDF2-SHA256"
 ITERATIONS = 600_000
 OCTETS_SEL = 16
@@ -59,6 +59,18 @@ LONGUEUR_ID = 10
 # Mots de passe : 16 symboles d'un alphabet de 32 sans ambiguïté (ni 0, O, 1, l, I).
 ALPHABET_MDP = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 LONGUEUR_MDP = 16
+
+# Métadonnées d'un segment : ces clés, et aucune autre.
+CLES_META = (
+    "store_id",
+    "fs",
+    "voies",
+    "ecg_present",
+    "echelles_uV",
+    "i_t0",
+    "n_utile",
+    "n_total",
+)
 
 CLES_ENTETE = (
     "version_format",
@@ -112,7 +124,6 @@ class SegmentClair:
     echelles_uV: list[float]  # µV par pas, une par voie (1.0 pour une voie absente)
     ecg_present: bool
     i_t0: int
-    duree_stim_s: float
     n_utile: int
     fs: float = 256.0
 
@@ -145,7 +156,6 @@ def clair_segment(s: SegmentClair, n_total: int) -> bytes:
         "ecg_present": bool(s.ecg_present),
         "echelles_uV": [float(e) for e in s.echelles_uV],
         "i_t0": int(s.i_t0),
-        "duree_stim_s": float(s.duree_stim_s),
         "n_utile": int(s.n_utile),
         "n_total": int(n_total),
     }
@@ -299,6 +309,8 @@ class PaquetOuvert:
         except InvalidTag as e:
             raise ErreurRelec("bloc de segment falsifié, déplacé ou corrompu") from e
         meta, donnees = lire_clair_segment(clair)
+        if not isinstance(meta, dict) or sorted(meta) != sorted(CLES_META):
+            raise ErreurRelec("métadonnées de segment non conformes")
         if meta.get("store_id") != store_id:
             raise ErreurRelec("le bloc ne correspond pas au store_id attendu")
         return meta, donnees

@@ -20,7 +20,6 @@ export interface SignalPrepare {
   fs: number;
   /** Indice de l'échantillon à t = 0 (début de la stimulation). */
   iT0: number;
-  dureeStimS: number;
   nUtile: number;
 }
 
@@ -66,7 +65,6 @@ export class PreparateurSignal {
       groupes,
       fs: this.#meta.fs,
       iT0: this.#meta.i_t0,
-      dureeStimS: this.#meta.duree_stim_s,
       nUtile: this.#meta.n_utile,
     };
     this.#cache.set(cle, p);

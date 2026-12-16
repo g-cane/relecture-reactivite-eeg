@@ -2,7 +2,7 @@
 # Versionné : ni graine, ni paramètre du tirage.
 ecart_min_doublon_blocs: 3
 ecart_min_meme_eeg_positions: 5
-fenetre_affichee_s: [-40, 40]      # après = à partir de la fin de la stimulation ; jugement sur toute la fenêtre
+fenetre_affichee_s: [-40, 40]      # relative au début de la stimulation ; jugement sur toute la fenêtre
 marge_filtre_s: 5
 fs_cible_Hz: 256
 quantification: {type: int16, resolution_max_uV: 0.1}

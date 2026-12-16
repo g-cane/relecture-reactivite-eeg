@@ -20,7 +20,7 @@ const SHA = "a".repeat(64);
 function index(): Index {
   const blocs = [0, 0, 1, 1, 1, 2, 2];
   return {
-    version_format: "1",
+    version_format: "2",
     id_paquet: "p0",
     lecteur: "L1",
     phase: 1,

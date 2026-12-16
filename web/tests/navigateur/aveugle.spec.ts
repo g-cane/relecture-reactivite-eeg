@@ -4,8 +4,10 @@
 // que rien ne permet de distinguer les segments :
 // - DOM (textes, attributs, classes, data-*, titres) : identique d'une présentation à
 //   l'autre, aux nombres près, à présence de l'ECG et entraînement égaux ;
-// - dessin du marqueur et de la bande : fonction de la seule durée de stimulation
-//   (abscisses et styles ; les ordonnées suivent la mise en page, qui dépend du signal) ;
+// - dessin (marqueur, frise, axe) et bornes de navigation : strictement identiques pour
+//   toutes les présentations, que la durée de stimulation de la clé soit nulle ou
+//   positive (abscisses et styles ; les ordonnées suivent la mise en page, qui dépend
+//   du signal) ;
 // - IndexedDB, localStorage, sessionStorage, journal, exports, console : aucune clé ni
 //   valeur de la clé secrète, et la même structure d'entrées quelle que soit la catégorie.
 // Le volet paquets (taille des blocs, identifiants et leur ordre) est dans tests/test_aveugle.py.
@@ -225,11 +227,18 @@ const groupes = <T>(paires: [string, T][]) => {
 interface Vue {
   rang: number;
   sid: string;
+  /** DOM à l'ouverture, puis à chaque borne et au retour à l'origine. */
   dom: string;
   dessins: string;
+  /** Dessins de toute la navigation jusqu'aux deux bornes, puis retour à l'origine. */
+  navigation: string;
   textes: string;
   /** « Rouvrir la précédente » possible : dépend de la seule position dans le bloc. */
   rouvrir: boolean;
+}
+
+function deuxImages(page: Page): Promise<unknown> {
+  return page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
 }
 
 /** Lit tout le paquet (« non » partout) en relevant, à chaque présentation, DOM et dessins. */
@@ -244,12 +253,24 @@ async function lireTout(page: Page, p: PaquetTest, exports: Download[]): Promise
     await expect(page.locator(".zone-trace canvas")).toBeVisible();
     await expect(page.locator(".entete .compteur")).toHaveText(new RegExp(`^${rang}\\s*/\\s*${p.plan.length}$`));
     // Deux images : le dessin initial est fait.
-    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    await deuxImages(page);
+    const dom = await domNormalise(page);
+    const dessins = (await dessinsCourants(page)).join("\n");
+    // Navigation jusqu'aux deux bornes (au-delà : sans effet), puis « Origine ».
+    const navigation: string[] = [];
+    const domNavigation: string[] = [];
+    for (const [touche, n] of [["ArrowLeft", 6], ["ArrowRight", 10], ["Home", 1]] as const) {
+      for (let i = 0; i < n; i++) await page.keyboard.press(touche);
+      await deuxImages(page);
+      domNavigation.push(touche, await domNormalise(page));
+      navigation.push(touche, ...(await dessinsCourants(page)));
+    }
     vues.push({
       rang,
       sid: p.plan[rang - 1] as string,
-      dom: await domNormalise(page),
-      dessins: (await dessinsCourants(page)).join("\n"),
+      dom: [dom, ...domNavigation].join("\n"),
+      dessins,
+      navigation: navigation.join("\n"),
       textes: await page.evaluate(() => `${document.title}\n${document.body.innerText}`),
       rouvrir: await page.locator(".rouvrir").isEnabled(),
     });
@@ -294,34 +315,57 @@ for (const phase of [1, 2]) {
     expect(vues.some((v) => seg(v.sid).doublon)).toBe(true);
     if (phase === 2) expect([...categories]).toEqual(expect.arrayContaining(["clap", "pince"]));
 
-    // 1. DOM : à contexte public égal (ECG, entraînement, réouverture possible),
-    // identique pour toutes les présentations.
+    // Durée de stimulation de la clé : nulle ou positive (l'application ne la reçoit pas).
+    const classeDuree = (v: Vue) => (seg(v.sid).duree_stim_s > 0 ? "positive" : "nulle");
+
+    // 1. DOM, à l'ouverture puis pendant la navigation jusqu'aux bornes : à contexte
+    // public égal (ECG, entraînement, réouverture possible), identique pour toutes les
+    // présentations, quelles que soient la catégorie et la durée.
     const parContexte = groupes(
       vues.map(
         (v) => [`${seg(v.sid).ecg_present}|${seg(v.sid).categorie === "entrainement"}|${v.rouvrir}`, v] as [string, Vue],
       ),
     );
+    let domDurees = 0;
     for (const [contexte, liste] of parContexte) {
       const [premier, ...autres] = [...new Set(liste.map((v) => v.dom))];
       expect(autres.length, `DOM variable (${contexte}) : ${autres.map((x) => ecart(premier as string, x)).join("\n\n")}`).toBe(0);
+      if (new Set(liste.map(classeDuree)).size === 2) domDurees++;
     }
+    expect(domDurees).toBeGreaterThan(0);
 
-    // 2. Dessin : à durée de stimulation et ECG égaux, identique quelle que soit la
-    // catégorie. Le contrôle doit porter : au moins un groupe mêle des catégories, et
-    // un autre réunit les deux présentations d'un doublon.
-    const parDuree = groupes(
-      vues.map((v) => [`${seg(v.sid).duree_stim_s}|${seg(v.sid).ecg_present}`, v] as [string, Vue]),
-    );
+    // 2. Dessin et bornes de navigation : à ECG égal, strictement identiques pour toutes
+    // les présentations. Le contrôle doit porter : un même groupe réunit des durées
+    // nulles et positives, et des catégories différentes ; un autre, les deux
+    // présentations d'un doublon.
+    const parEcg = groupes(vues.map((v) => [`${seg(v.sid).ecg_present}`, v] as [string, Vue]));
     let mixtes = 0;
+    let durees = 0;
     let doublons = 0;
-    for (const [cle, liste] of parDuree) {
-      expect(new Set(liste.map((v) => v.dessins)).size, `dessin variable à durée égale (${cle})`).toBe(1);
+    for (const [cle, liste] of parEcg) {
+      const [premier, ...autres] = [...new Set(liste.map((v) => v.dessins))];
+      expect(autres.length, `dessin variable (ECG ${cle}) : ${autres.map((x) => ecart(premier as string, x)).join("\n\n")}`).toBe(0);
+      const [nav, ...navAutres] = [...new Set(liste.map((v) => v.navigation))];
+      expect(navAutres.length, `navigation variable (ECG ${cle}) : ${navAutres.map((x) => ecart(nav as string, x)).join("\n\n")}`).toBe(0);
       if (new Set(liste.map((v) => seg(v.sid).categorie)).size > 1) mixtes++;
+      if (new Set(liste.map(classeDuree)).size === 2) durees++;
       const ids = liste.map((v) => seg(v.sid).segment_id);
       if (new Set(ids).size < ids.length) doublons++;
     }
     expect(mixtes).toBeGreaterThan(0);
+    expect(durees).toBeGreaterThan(0);
     expect(doublons).toBeGreaterThan(0);
+    // Les bornes atteintes sont [−40 s ; +40 s] : graduations extrêmes de la navigation.
+    const graduations = new Set(
+      vues.flatMap((v) => v.navigation.split("\n").filter((l) => l.startsWith("[")).map((l) => JSON.parse(l) as unknown[]).filter((l) => l[1] === "fillText").map((l) => String((l[2] as unknown[])[0]))),
+    );
+    expect([...graduations]).toEqual(expect.arrayContaining(["−40 s", "40 s", "0 s"]));
+    expect([...graduations].filter((g) => /^−?(4[1-9]|[5-9]\d|\d{3,}) s$/.test(g))).toEqual([]);
+    // Aucun repère de fin : un seul texte « Stim », aucun pointillé.
+    for (const v of vues) {
+      expect(v.dessins.split("\n").filter((l) => l.includes('"fillText",["Stim"'))).toHaveLength(1);
+      expect(`${v.dessins}\n${v.navigation}`).not.toMatch(/"setLineDash",\["\d/);
+    }
     // Et le dessin du marqueur ne contient que « Stim » comme texte propre au segment.
     const textesDessines = new Set(
       vues.flatMap((v) => v.dessins.split("\n").map((l) => JSON.parse(l) as unknown[]).filter((l) => l[1] === "fillText").map((l) => String((l[2] as unknown[])[0]))),
@@ -355,6 +399,18 @@ for (const phase of [1, 2]) {
       parType.set(e.type, parCat);
     }
     expect(parType.get("validation")?.size).toBeGreaterThan(1);
+    // Positions visitées pendant la navigation : la même suite pour chaque présentation.
+    const positions = new Map<number, number[]>();
+    for (const e of final.journal) {
+      if (e.type !== "navigation") continue;
+      const rang = e.details.rang as number;
+      positions.set(rang, [...(positions.get(rang) ?? []), e.details.debut_ms as number]);
+    }
+    const suites = new Set([...positions.values()].map((s) => s.join(",")));
+    expect(positions.size).toBe(p.plan.length);
+    expect(suites.size).toBe(1);
+    const suite = [...positions.values()][0] as number[];
+    expect([Math.min(...suite), Math.max(...suite)]).toEqual([-40_000, 30_000]);
     for (const [type, parCat] of parType) {
       const formes = new Set([...parCat.values()].map((s) => [...s].sort().join("|")));
       expect(formes.size, `structure de « ${type} » variable selon la catégorie`).toBe(1);

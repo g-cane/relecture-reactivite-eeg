@@ -23,7 +23,6 @@ export interface VeriteInterop {
       ecg_present: boolean;
       echelles_uV: number[];
       i_t0: number;
-      duree_stim_s: number;
       n_utile: number;
       n_total: number;
     }

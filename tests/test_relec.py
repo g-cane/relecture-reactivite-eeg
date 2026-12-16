@@ -35,7 +35,6 @@ def _segments(n: int, graine: int = 0) -> dict[str, relec.SegmentClair]:
             echelles_uV=[0.1] * 8 + [0.5 if ecg else 1.0],
             ecg_present=ecg,
             i_t0=int(rng.integers(0, n_utile)),
-            duree_stim_s=float(rng.uniform(0, 10)),
             n_utile=n_utile,
         )
     return sortie
@@ -117,6 +116,7 @@ def test_aller_retour(paquet):
         assert meta["ecg_present"] == s.ecg_present
         assert meta["echelles_uV"] == s.echelles_uV
         assert meta["voies"] == list(relec.VOIES)
+        assert sorted(meta) == sorted(relec.CLES_META)
 
 
 def test_en_tete_en_clair_minimal(paquet):

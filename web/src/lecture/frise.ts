@@ -1,12 +1,12 @@
 // Mini-frise de position (sous la barre d'outils) : toute la fenêtre de lecture,
-// de −40 s à fin + 40 s, la page affichée en surbrillance et le marqueur Stim.
+// de −40 s à +40 s autour du début de la stimulation, la page affichée en
+// surbrillance et le marqueur Stim.
 // Un clic centre la page sur l'instant visé. Dessinée dans un canvas : le DOM ne
 // porte aucune durée.
 
 export interface EtatFrise {
   minS: number;
   maxS: number;
-  dureeStimS: number;
   debutS: number;
   pageS: number;
 }
@@ -61,10 +61,6 @@ export class Frise {
     ctx.fillText("Position", GAUCHE - 8, HAUTEUR / 2);
     ctx.fillStyle = "#e9ebef";
     ctx.fillRect(GAUCHE, 7, l, 10);
-    if (e.dureeStimS > 0) {
-      ctx.fillStyle = "#c9ccd3";
-      ctx.fillRect(x(0), 7, x(e.dureeStimS) - x(0), 10);
-    }
     ctx.fillStyle = "rgb(31 63 143 / 28%)";
     ctx.strokeStyle = "#1f3f8f";
     ctx.lineWidth = 1.5;
