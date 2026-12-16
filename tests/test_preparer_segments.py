@@ -93,9 +93,23 @@ def test_verifier_sortie_sure(base_synthetique, capsys):
     for e in base_synthetique["eeg"]:
         assert e["eeg"] not in texte
     for attendu in ("1. Fichiers et colonnes", "4. Éligibilité", "annotation_affichee", "256 Hz",
-                    "EDF inclus avec Fz", "min de fin − onset_s"):  # fmt: skip
+                    "EDF inclus avec Fz", "min de fin − onset_s", "5. Paramètres du tirage",
+                    "  conformes"):  # fmt: skip
         assert attendu in texte
-    assert "5. " not in texte
+    assert "6. " not in texte
+
+
+def test_verifier_signale_la_configuration(base_synthetique, tmp_path, capsys):
+    cfg = yaml.safe_load(Path(base_synthetique["config_local"]).read_text(encoding="utf-8"))
+    cfg["phase2"]["n_par_patient"] = "patient"
+    cfg["taille_bloc"] = None
+    p = tmp_path / "config_local.yaml"
+    p.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    code = ps.main(["--verifier", "--config", str(p)])
+    texte = capsys.readouterr().out
+    assert code == 1
+    assert "2 erreur(s)" in texte and "n_par_patient" in texte and "taille_bloc" in texte
+    assert "À CORRIGER" in texte
 
 
 def test_verifier_sans_texte_des_annotations(base_synthetique, capsys):

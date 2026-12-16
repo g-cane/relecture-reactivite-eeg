@@ -60,6 +60,36 @@ def test_parametres_invalides(tmp_path, config_valide, chemin, valeur, message):
         lire_config(_ecrire(tmp_path, d))
 
 
+@pytest.mark.parametrize(
+    ("valeur", "attendu"), [(None, 1), (1, 1), ("1", 1), ("eeg", "eeg"), (" EEG ", "eeg")]
+)
+def test_n_par_patient_normalise(tmp_path, config_valide, valeur, attendu):
+    config_valide["phase2"]["n_par_patient"] = valeur
+    assert lire_config(_ecrire(tmp_path, config_valide)).phase2.n_par_patient == attendu
+
+
+def test_n_par_patient_absent_vaut_1(tmp_path, config_valide):
+    del config_valide["phase2"]["n_par_patient"]
+    assert lire_config(_ecrire(tmp_path, config_valide)).phase2.n_par_patient == 1
+
+
+@pytest.mark.parametrize("valeur", [2, "patient", True, 1.5])
+def test_n_par_patient_invalide(tmp_path, config_valide, valeur):
+    config_valide["phase2"]["n_par_patient"] = valeur
+    with pytest.raises(ErreurConfig, match="n_par_patient"):
+        lire_config(_ecrire(tmp_path, config_valide))
+
+
+def test_toutes_les_erreurs_signalees_ensemble(tmp_path, config_valide):
+    config_valide["phase1"]["ratio_fantomes"] = None
+    config_valide["phase2"]["part_doublons"] = 3.0
+    config_valide["taille_bloc"] = None
+    with pytest.raises(ErreurConfig, match="3 erreur") as e:
+        lire_config(_ecrire(tmp_path, config_valide))
+    for motif in ("phase1.ratio_fantomes", "phase2.part_doublons", "taille_bloc"):
+        assert motif in str(e.value)
+
+
 @pytest.mark.parametrize("cle", ["dossier_edf", "racine_pipeline", "dossier_secret"])
 def test_chemin_dans_le_depot_refuse(tmp_path, config_valide, cle):
     config_valide[cle] = str(RACINE_DEPOT / "tests")

@@ -15,7 +15,7 @@ phase1:
   ratio_fantomes: null
   part_doublons: null
 phase2:
-  n_par_patient: null    # 1, ou "eeg" pour un par EEG
+  n_par_patient: null    # 1 (par défaut si vide), ou "eeg" pour un par EEG
   types: [clap, pince]
   ratio_fantomes: null
   part_doublons: null

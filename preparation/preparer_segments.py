@@ -243,6 +243,15 @@ def verifier(chemin_config: Path) -> int:
             for v in ("voisin_affiche", "annotation_affichee")
         )
         lignes.append(f"  {cat} : {len(el)} éligibles / {len(sous)} ({detail}) ; {parts}")
+    lignes += ["", "5. Paramètres du tirage (config_local.yaml ; valeurs non affichées)"]
+    try:
+        lire_config(chemin_config)
+    except ErreurConfig as e:
+        lignes += [f"  {ligne.strip()}" for ligne in str(e).splitlines()]
+        lignes.append("  <-- À CORRIGER avant la préparation")
+        _sortie(lignes)
+        return 1
+    lignes.append("  conformes")
     _sortie(lignes)
     return 0
 

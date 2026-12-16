@@ -81,6 +81,9 @@ secret indiqué par `config_local.yaml` (hors du dépôt).
    .venv/bin/python preparation/preparer_segments.py --verifier
    ```
 
+   La section 5 contrôle les paramètres du tirage de `config_local.yaml`, sans
+   afficher leurs valeurs, et liste toutes les erreurs d'un coup.
+
 2. Tirer, extraire et contrôler :
 
    ```bash
