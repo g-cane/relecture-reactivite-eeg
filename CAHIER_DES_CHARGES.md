@@ -488,11 +488,11 @@ Claude Code s'arrête à la fin de chaque jalon pour faire valider.
 
 ---
 
-## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 16/12/2026)
+## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 17/12/2026)
 
 - **Ce que vous voyez.** Chaque segment est centré soit sur une stimulation (appel du prénom, claquement de mains ou stimulation nociceptive), soit sur un **instant sans stimulation**. Vous ne savez ni lequel, ni le type. Ne cherchez pas à le deviner : jugez le tracé.
 - **Réactivité** (terminologie ACNS 2021) : une modification de l'activité **cérébrale** de fond après la stimulation, en fréquence ou en amplitude, y compris une atténuation. Les artefacts seuls (muscle, mouvement, clignement) ne sont **pas** une réactivité : cochez « Artefact ».
-- **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui suivent la stimulation. Les montages longitudinal et transverse sont sur la même page.
+- **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui le suivent. Les montages longitudinal et transverse sont sur la même page.
 - **Réponses** : *oui*, *non* ou *ininterprétable* (tracé trop artefacté ou de qualité insuffisante pour juger). Si le tracé est interprétable mais que vous hésitez, choisissez la réponse la plus probable.
 - **Types, si oui** (plusieurs possibles) :
   - *accélération du rythme de base* : apparition ou augmentation de rythmes plus rapides, ou diminution des ondes lentes, avec ou sans atténuation d'amplitude ;

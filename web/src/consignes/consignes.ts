@@ -11,7 +11,7 @@ export interface Consigne {
 
 export const TITRE_CONSIGNES = "Consignes aux relecteurs";
 /** Version validée avec les relecteurs (titre de l'annexe A). */
-export const VALIDATION_CONSIGNES = "Texte validé le 16/12/2026.";
+export const VALIDATION_CONSIGNES = "Texte validé le 17/12/2026.";
 
 export const CONSIGNES: readonly Consigne[] = [
   {
@@ -31,7 +31,7 @@ export const CONSIGNES: readonly Consigne[] = [
   {
     titre: "Ce que l'on compare",
     texte:
-      ": les 40 s qui précèdent le marqueur et les 40 s qui suivent la stimulation. Les montages " +
+      ": les 40 s qui précèdent le marqueur et les 40 s qui le suivent. Les montages " +
       "longitudinal et transverse sont sur la même page.",
   },
   {
