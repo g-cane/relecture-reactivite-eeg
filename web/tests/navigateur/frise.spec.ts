@@ -4,7 +4,7 @@
 //   - Frise : −40 s à gauche, +40 s à droite ; « page suivante » (bouton ou →) pousse
 //     la barre vers la droite ; première page collée à gauche, dernière collée à droite,
 //     en pages de 10 s comme de 30 s ; un clic ouvre la page qui contient l'instant
-//     cliqué ; le marqueur est au milieu, à 40 s.
+//     cliqué ; le marqueur est au milieu, à 40 s ; un repère libellé toutes les 10 s.
 //   - Tracé : paquet à dents de scie sur T3 (0 avant −1 s, plateau de −1 s à 0, puis
 //     rampes croissantes d'une seconde qui retombent à 0) : Fp1–T3 monte de gauche à
 //     droite, la première chute est sous le marqueur « Stim ».
@@ -88,14 +88,19 @@ function dessin(page: Page, selecteur: string): Promise<Dessin> {
   }, selecteur);
 }
 
-/** Frise : barre de la page [gauche ; droite] et abscisse du marqueur, en px CSS. */
-async function frise(page: Page): Promise<{ g: number; d: number; marqueur: number }> {
+/** Frise : barre de la page [gauche ; droite], marqueur, repères (libellé et abscisse), en px CSS. */
+async function frise(
+  page: Page,
+): Promise<{ g: number; d: number; marqueur: number; reperes: { libelle: string; x: number }[] }> {
   const f = await dessin(page, "canvas.frise");
   expect(f.rects).toHaveLength(1);
   const [x, , w] = f.rects[0]!;
-  const verticaux = f.chemins.filter((c) => c.length === 2 && c[0]![0] === c[1]![0]);
-  expect(verticaux).toHaveLength(1);
-  return { g: x, d: x + w, marqueur: verticaux[0]![0]![0] };
+  const reperes = f.textes.filter(([t]) => t !== "Position").map(([libelle, xr]) => ({ libelle, x: xr }));
+  const marqueur = reperes.find((r) => r.libelle === "Stim")!.x;
+  // Un trait vertical sous chaque libellé : les repères et le marqueur.
+  const verticaux = f.chemins.filter((c) => c.length === 2 && c[0]![0] === c[1]![0]).map((c) => c[0]![0]);
+  expect(verticaux.sort((a, b) => a - b)).toEqual(reperes.map((r) => r.x).sort((a, b) => a - b));
+  return { g: x, d: x + w, marqueur, reperes };
 }
 
 /** Graduations de l'axe du tracé (« −40 s »…), triées de gauche à droite. */
@@ -164,6 +169,11 @@ test("frise : −40 s à gauche, +40 s à droite ; la barre suit la navigation, 
   expect(fG.marqueur).toBeCloseTo(L + (R - L) / 2, 1);
   expect(fG.d - fG.g).toBeCloseTo(((R - L) * 10) / 80, 1);
   const tDe = (x: number) => -40 + (80 * (x - L)) / (R - L);
+
+  // Repères toutes les 10 s : −40 s au bord gauche, +40 s au bord droit, Stim au milieu.
+  const libelles = ["−40 s", "−30 s", "−20 s", "−10 s", "Stim", "+10 s", "+20 s", "+30 s", "+40 s"];
+  expect(fG.reperes.map((r) => r.libelle)).toEqual(libelles);
+  fG.reperes.forEach((r, i) => expect(r.x).toBeCloseTo(L + (i / 8) * (R - L), 1));
 
   // Clic sur la frise : la page ouverte contient l'instant cliqué.
   for (const t of [25, -12, 3, 38.5, -39.5]) {

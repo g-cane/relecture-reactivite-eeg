@@ -361,9 +361,14 @@ for (const phase of [1, 2]) {
     );
     expect([...graduations]).toEqual(expect.arrayContaining(["−40 s", "40 s", "0 s"]));
     expect([...graduations].filter((g) => /^−?(4[1-9]|[5-9]\d|\d{3,}) s$/.test(g))).toEqual([]);
-    // Aucun repère de fin : un seul texte « Stim », aucun pointillé.
+    // Aucun repère de fin : un seul texte « Stim » dans le tracé et un seul dans la frise
+    // (son repère à t = 0), aucun pointillé.
     for (const v of vues) {
-      expect(v.dessins.split("\n").filter((l) => l.includes('"fillText",["Stim"'))).toHaveLength(1);
+      const stims = v.dessins
+        .split("\n")
+        .filter((l) => l.includes('"fillText",["Stim"'))
+        .map((l) => String((JSON.parse(l) as unknown[])[0]));
+      expect(stims.sort()).toEqual(["", "frise"]);
       expect(`${v.dessins}\n${v.navigation}`).not.toMatch(/"setLineDash",\["\d/);
     }
     // Et le dessin du marqueur ne contient que « Stim » comme texte propre au segment.

@@ -284,7 +284,7 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
   - 10 s ou 30 s, avec un bouton « 10 s / 30 s » ou la touche `P` ; 10 s par défaut ;
   - à l'ouverture, la page est **centrée sur t = 0** ;
   - les flèches `←` et `→` passent à la page précédente ou suivante, `Maj` + flèche avance d'une demi-page, et `Origine` recentre la page ;
-  - la navigation est bornée à [−40 s ; +40 s] autour du début de la stimulation, pour tous les segments (`fenetre_affichee_s`) ; la frise de position couvre le même intervalle, −40 s au bord gauche et +40 s au bord droit, le marqueur au milieu ; la barre de la page avance vers la droite avec « page suivante » et touche le bord gauche sur la première page, le bord droit sur la dernière ; un clic sur la frise ouvre la page qui contient l'instant visé.
+  - la navigation est bornée à [−40 s ; +40 s] autour du début de la stimulation, pour tous les segments (`fenetre_affichee_s`) ; la frise de position couvre le même intervalle, −40 s au bord gauche et +40 s au bord droit, le marqueur au milieu, avec un repère libellé toutes les 10 s (« −40 s »… « Stim »… « +40 s ») ; la barre de la page avance vers la droite avec « page suivante » et touche le bord gauche sur la première page, le bord droit sur la dernière ; un clic sur la frise ouvre la page qui contient l'instant visé.
 - **Temps** : axe en secondes relatives, de −40 à +40, avec une grille verticale toutes les secondes. La base de temps effective est affichée en mm/s.
 - **Marqueur** : une seule ligne verticale « Stim » à t = 0 (début de la stimulation), sans bande ni ligne de fin. Le marqueur, l'axe et la frise sont strictement identiques pour tous les segments.
 - **Sensibilité** :

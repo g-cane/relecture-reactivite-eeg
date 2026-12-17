@@ -9,8 +9,11 @@ import {
   mmParSeconde,
   pageContenant,
   palierVoisin,
+  reperesFrise,
   tempsFrise,
 } from "../src/lecture/geometrie";
+import { readFileSync } from "node:fs";
+import { HAUTEUR_FRISE } from "../src/lecture/frise";
 import { PreparateurSignal } from "../src/lecture/signal";
 import { dessiner, disposer, type Pinceau, pointsTrace } from "../src/lecture/trace";
 import type { Segment } from "../src/relec/paquet";
@@ -188,6 +191,38 @@ describe("frise de position : conversion temps ↔ abscisse", () => {
         expect(t).toBeLessThanOrEqual(debut + page);
       }
     }
+  });
+});
+
+describe("frise de position : repères toutes les 10 s", () => {
+  it("de −40 s à +40 s, le marqueur Stim à 0", () => {
+    const r = reperesFrise(-40, 40);
+    expect(r.map((x) => x.t)).toEqual([-40, -30, -20, -10, 0, 10, 20, 30, 40]);
+    expect(r.map((x) => x.libelle)).toEqual([
+      "−40 s",
+      "−30 s",
+      "−20 s",
+      "−10 s",
+      "Stim",
+      "+10 s",
+      "+20 s",
+      "+30 s",
+      "+40 s",
+    ]);
+  });
+
+  it("régulièrement espacés sur la frise, de son bord gauche à son bord droit", () => {
+    const xs = reperesFrise(-40, 40).map((r) => abscisseFrise(r.t, -40, 40, 95, 1510));
+    expect(xs[0]).toBe(95);
+    expect(xs.at(-1)).toBe(95 + 1510);
+    expect(xs[4]).toBe(95 + 1510 / 2);
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeCloseTo(1510 / 8, 9);
+  });
+
+  it("la hauteur du canvas (CSS) est celle du dessin", () => {
+    const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf-8");
+    const bloc = css.slice(css.indexOf(".zone-frise .frise {"));
+    expect(bloc.slice(0, bloc.indexOf("}"))).toContain(`height: ${HAUTEUR_FRISE}px;`);
   });
 });
 

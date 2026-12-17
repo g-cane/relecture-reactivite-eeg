@@ -45,6 +45,19 @@ export function tempsFrise(xPx: number, minS: number, maxS: number, gauche: numb
   return minS + Math.min(1, Math.max(0, u)) * (maxS - minS);
 }
 
+/**
+ * Repères de la frise : un toutes les `pasS` secondes, de `minS` à `maxS`. t = 0 est
+ * le marqueur « Stim » ; les autres portent leur temps signé (« −40 s »… « +40 s »).
+ */
+export function reperesFrise(minS: number, maxS: number, pasS = 10): { t: number; libelle: string }[] {
+  const reperes: { t: number; libelle: string }[] = [];
+  for (let t = Math.ceil(minS / pasS) * pasS; t <= maxS; t += pasS) {
+    const libelle = t === 0 ? "Stim" : `${t > 0 ? "+" : "−"}${Math.abs(t)} s`;
+    reperes.push({ t: t + 0, libelle });
+  }
+  return reperes;
+}
+
 /** Page centrée sur t = 0 (à l'ouverture et sur « Origine »). */
 export function debutCentre(pageS: number, b: Bornes): number {
   return borner(-pageS / 2, b);
