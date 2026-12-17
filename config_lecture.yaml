@@ -1,0 +1,18 @@
+# Réglages de lecture (CAHIER_DES_CHARGES.md, annexe D).
+# Versionné : ni graine, ni paramètre du tirage.
+ecart_min_doublon_blocs: 3
+ecart_min_meme_eeg_positions: 5
+fenetre_affichee_s: [-40, 40]      # relative au début de la stimulation ; jugement sur toute la fenêtre
+marge_filtre_s: 5
+fs_cible_Hz: 256
+quantification: {type: int16, resolution_max_uV: 0.1}
+page_s: {defaut: 10, alternatives: [30]}
+sensibilite_uV_par_mm: {defaut: 10, affichee: true, paliers: [3, 5, 7, 10, 15, 20, 30, 50, 70, 100], ecg_defaut: 100}
+filtres: {passe_haut_Hz: 0.5, passe_bas_Hz: 70, coupe_bande_Hz: 50, ordre: 2, phase_nulle: true}
+montages_meme_page: [longitudinal_8, transverse_5, ecg]   # de haut en bas
+reponses: [oui, non, ininterpretable]
+types_si_oui: [acceleration_rythme_de_base, ralentissement, sirpids, autre_texte_libre]
+case_artefact: true
+chiffrement: {algorithme: AES-256-GCM, kdf: PBKDF2-SHA256, iterations: 600000, sel_octets: 16, iv_octets: 12}
+verrouillage_inactivite_min: 15
+inactivite_max_comptee_s: 180

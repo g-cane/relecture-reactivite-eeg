@@ -1,0 +1,52 @@
+// Géométrie de l'écran de lecture (§ 6.3) : pages, bornes de navigation,
+// conversions temps → abscisse et µV → ordonnée (négativité vers le haut).
+
+export const PAGES_S = [10, 30] as const;
+export type DureePage = (typeof PAGES_S)[number];
+
+export interface Bornes {
+  /** Début de page minimal et maximal, en secondes relatives au marqueur. */
+  min: number;
+  max: number;
+}
+
+/**
+ * Navigation bornée à [−avant ; +après] autour du début de la stimulation (t = 0),
+ * la même pour tous les segments : la page entière reste dans cet intervalle.
+ */
+export function bornesPage(avantS: number, apresS: number, pageS: number): Bornes {
+  const min = -avantS;
+  return { min, max: Math.max(min, apresS - pageS) };
+}
+
+export function borner(debutS: number, b: Bornes): number {
+  return Math.min(b.max, Math.max(b.min, debutS));
+}
+
+/** Page centrée sur t = 0 (à l'ouverture et sur « Origine »). */
+export function debutCentre(pageS: number, b: Bornes): number {
+  return borner(-pageS / 2, b);
+}
+
+/** Ordonnée d'une valeur en µV : une valeur négative monte (y plus petit). */
+export function ordonnee(base: number, valeurUv: number, pxParMm: number, uvParMm: number): number {
+  return base + (valeurUv * pxParMm) / uvParMm;
+}
+
+export function abscisse(tS: number, debutS: number, pageS: number, gauche: number, largeur: number): number {
+  return gauche + ((tS - debutS) / pageS) * largeur;
+}
+
+/** Base de temps effective en mm/s. */
+export function mmParSeconde(largeurTracePx: number, pxParMm: number, pageS: number): number {
+  return largeurTracePx / pxParMm / pageS;
+}
+
+/** Palier de sensibilité voisin : +1 agrandit les tracés (µV/mm plus petit), −1 les réduit. */
+export function palierVoisin(paliers: readonly number[], actuel: number, sens: 1 | -1): number {
+  const tries = [...paliers].sort((a, b) => a - b);
+  const i = tries.indexOf(actuel);
+  if (i < 0) return actuel;
+  const j = Math.min(tries.length - 1, Math.max(0, i - sens));
+  return tries[j] as number;
+}

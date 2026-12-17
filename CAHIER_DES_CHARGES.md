@@ -13,7 +13,7 @@ Cahier des charges pour Claude Code, **version 4, édition publique, du 13 déce
 ## 0. En bref
 
 - **2 relecteurs** (codes `L1` et `L2`) lisent **les mêmes segments**, chacun de son côté et dans son propre ordre.
-- **Un segment** dure 80 s : 40 s avant une stimulation et 40 s après sa fin. La stimulation est soit vraie, soit fausse (« fantôme » : un instant tiré au hasard dans le même EEG). Le relecteur ignore si elle est vraie et de quel type elle est.
+- **Un segment** affiché dure 80 s : de 40 s avant à 40 s après le début d'une stimulation. La stimulation est soit vraie, soit fausse (« fantôme » : un instant tiré au hasard dans le même EEG). Le relecteur ignore si elle est vraie et de quel type elle est.
 - **Réponse** : réactivité `oui` / `non` / `ininterprétable`. Si `oui`, un ou plusieurs types : accélération du rythme de base, ralentissement, SIRPIDs, autre (texte libre). Une **case artefact** facultative s'y ajoute.
 - **Deux phases**. Phase 1 : tous les appels, qui portent le critère principal. Phase 2 : un claquement de mains (« clap ») et une stimulation nociceptive (« pince ») par patient, en analyse exploratoire. Fantômes et doublons sont mêlés aux vrais segments, dans des proportions fixées par des paramètres (`config_local.yaml`). Après chaque phase, les discordances sont relues ensemble en séance de consensus.
 - **Architecture**
@@ -39,7 +39,7 @@ Cahier des charges pour Claude Code, **version 4, édition publique, du 13 déce
 4. **Chiffrement.**
    - Chaque paquet est chiffré en AES-256-GCM.
    - La clé est dérivée du mot de passe par PBKDF2-HMAC-SHA-256 avec 600 000 itérations et un sel aléatoire de 16 octets.
-   - Il y a un mot de passe par relecteur et par phase, transmis par un **autre canal** que le paquet.
+   - Il y a un mot de passe par relecteur et par phase, transmis par un **autre canal** que le paquet. Il compte 16 caractères tirés d'un alphabet de 32 symboles sans ambiguïté (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ` : ni 0, O, 1, l ni I), affichés en 4 groupes de 4 (`XXXX-XXXX-XXXX-XXXX`).
    - Le déchiffrement se fait dans le navigateur, en mémoire seulement. **Aucun signal en clair n'est jamais stocké** dans le navigateur (ni IndexedDB, ni localStorage, ni cache).
 5. **Aucune donnée ne transite par le réseau.**
    - Le site ne télécharge que son propre code ; le paquet est lu localement, par un sélecteur de fichier.
@@ -48,7 +48,8 @@ Cahier des charges pour Claude Code, **version 4, édition publique, du 13 déce
 6. **Reproductibilité et engagement.**
    - La graine du tirage est **secrète** jusqu'à la levée d'aveugle. Elle est rangée dans le dossier secret et publiée ensuite.
    - Les plans sont générés **une fois**, avant toute lecture.
-   - Les **empreintes SHA-256** de la clé, des plans et des paquets sont committées dans `engagements/` avant la première lecture. Elles prouvent, horodatage git à l'appui, que l'allocation était figée, sans rien en révéler.
+   - Le **protocole** (PDF tenu hors du dépôt) est engagé par son SHA-256 avec `preparation/engager_protocole.py <pdf> --version 1.0`, avant la première lecture. Le script ne copie pas le fichier et refuse un chemin situé dans le dépôt. `engagements/protocole.json` est une liste **en ajout seul** d'entrées `{version, date, nom_fichier, sha256}` : les amendements (1.1, 1.2…) s'ajoutent à la suite, une version déjà engagée est refusée, et aucune entrée n'est modifiée ni supprimée (contrôlé par le script, par le hook de commit et, sur tout l'historique, par la CI).
+   - Les **empreintes SHA-256** de la clé, des plans et des paquets des deux phases sont committées dans `engagements/`, en un seul commit, avant la distribution des paquets de phase 1. Elles prouvent, horodatage git à l'appui, que l'allocation était figée, sans rien en révéler.
    - La version de l'application est gelée par un tag.
    - Chaque réponse enregistre la version de l'application et l'empreinte du paquet.
 7. **Pas de levée d'aveugle dans l'application.** Elle passe par un script séparé, sur le PC de Grégoire.
@@ -66,7 +67,8 @@ PC DE GRÉGOIRE (hors dépôt)            GITHUB (code seulement)        POSTE D
 EDF + sorties du pipeline
    │
    ▼
-preparer_segments.py ──► paquets chiffrés .relec ──(canal CHU)──────────► site Pages : charge le paquet,
+preparer_segments.py
+construire_paquets.py ─► paquets chiffrés .relec ──(canal CHU)──────────► site Pages : charge le paquet,
    │                     mots de passe ─────────(autre canal)──────────►  déchiffre en mémoire, affiche
    ▼                                                                       IndexedDB : réponses + journal
 relecture_secret\ : clé, graine, mots de passe,                             │
@@ -103,12 +105,12 @@ Colonnes **attendues**, à confirmer par `preparer_segments.py --verifier` :
 | Fichier (relatif à `racine_pipeline`) | Usage |
 |---|---|
 | `riemann\reactivite_P_rangs_appels_toutes.csv` | Stimulations **analysées** des trois types. Colonnes `eeg, pid, appel, onset_s, feature, q, type`. Une stimulation = un couple distinct (`eeg`, `onset_s`), avec `type` ∈ {`appel`, `clap`, `pince`}. Le score de stratification est `q` de la ligne `feature == "I_R"`, qui va **seulement** dans la clé. Les effectifs attendus sont affichés par `--verifier`. |
-| `riemann\reactivite_P_episodes_toutes.csv` | Épisodes et fantômes analysés. Colonnes `evenement, eeg, pid, episode, onset_s, type, dt_prec_stim_s, type_prec_stim`. Les fantômes éligibles sont les lignes où `evenement == "faux"` ; s'il existe un drapeau de validité des fenêtres, on l'utilise. |
-| `epochs\{appel,clap,pince,faux}_10s_post_metadata.xlsx` | Colonnes `file, onset_s, duree_annot_s`. La fin de l'épisode est `onset_s + duree_annot_s`. Les fantômes ont déjà une durée tirée parmi celles des épisodes réels du même fichier. |
-| `riemann\inventaire_annotations.csv` | Toutes les annotations, avec leur instant et leur classe (`appel`, `clap`, `pince`, `mixte`, autre, ignorée). Sert à trouver les stimulations voisines. |
+| `riemann\reactivite_P_episodes_toutes.csv` | Épisodes et fantômes **analysés**. Colonnes `evenement, eeg, pid, episode, onset_s, type, dt_prec_stim_s, type_prec_stim`. Les fantômes sont les lignes où `evenement == "faux"`. Un épisode (vrai ou fantôme) est retenu par le pipeline s'il figure dans cette table. |
+| `epochs\{appel,clap,pince,faux}_10s_metadata.xlsx` | Un fichier par type, sans suffixe `_post`. Colonnes `file, onset_s, fin, duree_annot_s, episode_ok, n_ok_pre, n_ok_post, fs_orig`, plus `dt_prec_s, dt_suiv_s` pour `faux`. `file` est de la forme `RC###.edf`. La fin de l'épisode est `fin`, utilisée directement. Pour un épisode présent dans `reactivite_P_episodes_toutes.csv`, `episode_ok` doit être vrai ; toute incohérence est signalée et l'épisode est écarté. `fs_orig` vaut 256 Hz. Les fantômes ont déjà une durée tirée parmi celles des épisodes réels du même fichier. |
+| `riemann\inventaire_annotations.csv` | Toutes les annotations. Colonnes utiles `file, onset_s, duration_s, type, ignoree`. Sert à trouver les stimulations voisines : seules comptent les annotations dont `type` ∈ {`appel`, `clap`, `pince`, `mixte`} et dont `ignoree` est faux. Les annotations ignorées (traces de relecture « Viewed ») ne comptent jamais ; les autres événements (soins, aspiration…) ne comptent que pour `annotation_affichee` (§ 4.1). |
 | `riemann\reactivite_P_eeg_toutes.csv` | EEG inclus (`eeg`, `pid`). |
 
-L'appariement se fait sur `eeg` (ou `file`) et sur `onset_s`, arrondi au millième.
+L'appariement se fait sur l'EEG et sur `onset_s` arrondi au millième. Pour `file`, on retire l'extension `.edf` avant de comparer à `eeg`. Les métadonnées d'un épisode sont cherchées dans le fichier de son type (`faux` pour un fantôme). Chaque jointure se fait par clé, une ligne au plus de chaque côté : deux lignes de même clé aux valeurs différentes arrêtent la préparation, et toute ligne jointe doit vérifier `fin` ≥ `onset_s` : un écart de moins d'1 ms (écriture des nombres) est corrigé en `fin` = `onset_s`, un écart plus grand arrête la préparation. L'arrondi au millième ne sert qu'à la clé : le début et la fin d'un épisode sont lus sur la même ligne de métadonnées (`onset_s` non arrondi et `fin`). `--verifier` affiche le nombre de lignes des tables `riemann` qui ne trouvent pas de métadonnées, et le nombre d'incohérences ; 0 est attendu partout. Les fichiers `epochs` peuvent être placés ailleurs grâce à la clé facultative `dossier_epochs` de `config_local.yaml`.
 
 **Voies EDF** : `Fp1, Fp2, T7, C3, C4, T8, O1, O2`, en référence d'enregistrement, plus une voie ECG si elle existe (nom contenant `ECG` ou `EKG`). À l'affichage, T7 s'appelle **T3** et T8 s'appelle **T4**.
 
@@ -120,12 +122,13 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 
 ### 4.1 Éligibilité commune (vrais segments et fantômes)
 
-- L'événement a été analysé par le pipeline (§ 3).
+- L'événement a été analysé par le pipeline : il figure dans `reactivite_P_episodes_toutes.csv`, avec des métadonnées dont `episode_ok` est vrai (§ 3).
 - La fenêtre d'extraction [début − 45 s ; fin + 45 s] est entièrement dans l'enregistrement : 40 s affichées et 5 s de marge pour les filtres, de chaque côté.
 - Les 8 électrodes sont présentes.
 - On calcule, pour la clé seulement :
-  - `voisin_s` : la distance à la plus proche **autre** annotation de stimulation (appel, clap, pince ou mixte), hors de l'épisode lui-même ;
-  - `voisin_affiche` : vrai si une autre stimulation tombe dans [début − 40 s ; fin + 40 s].
+  - `voisin_s` : la distance à la plus proche **autre** annotation de stimulation (appel, clap, pince ou mixte, non ignorée), hors de l'épisode lui-même ;
+  - `voisin_affiche` : vrai si une autre stimulation tombe dans [début − 40 s ; fin + 40 s] ;
+  - `annotation_affichee` : vrai si une annotation non ignorée, de n'importe quel type, tombe dans [début − 40 s ; fin + 40 s], hors de l'épisode lui-même.
 
 ### 4.2 Phase 1 : appels (critère principal)
 
@@ -133,7 +136,7 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 - **Fantômes** : N_F1 = arrondi(`ratio_fantomes` × n_appels).
   - Ils sont **répartis par EEG** en proportion du nombre d'appels retenus. Un arrondi aléatoire systématique permet d'atteindre N_F1 exactement.
   - Ils sont tirés parmi les fantômes éligibles de l'EEG dont la fenêtre affichée **ne recouvre** celle d'aucun segment retenu. À défaut, on prend un autre EEG du même patient ; sinon, n'importe quel EEG, et on le consigne.
-  - **Appariement sur `voisin_affiche`** : la part de fantômes qui ont une autre stimulation dans leur fenêtre doit rester à 5 points au plus de celle des appels. Le tirage est stratifié sur cette variable.
+  - Pas d'appariement des fantômes sur voisin_affiche. Les variables voisin_s, voisin_affiche et annotation_affichee sont calculées pour chaque segment et rangées dans la clé seulement.
 - **Doublons** : une part `part_doublons` des segments uniques de la phase. Ils sont tirés de façon stratifiée (appels et fantômes) parmi les segments placés dans la première moitié des blocs.
 
 ### 4.3 Phase 2 : claps et pinces (exploratoire)
@@ -141,7 +144,7 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 - **Claps** : pour chaque patient qui a au moins un clap éligible, on tire un de ses EEG au hasard, puis un clap au hasard dans cet EEG. On préfère un clap dont la fenêtre ne recouvre pas celle d'un segment de la phase 1.
 - **Pinces** : même règle.
 - **Paramètre** `n_par_patient_phase2` : `1` par défaut, ou `"eeg"` pour un par EEG.
-- **Fantômes** : N_F2 = arrondi(`ratio_fantomes` × (n_claps + n_pinces)). Mêmes règles qu'en phase 1, appariement compris, sans recouvrement avec les segments des deux phases, et distincts de ceux de la phase 1.
+- **Fantômes** : N_F2 = arrondi(`ratio_fantomes` × (n_claps + n_pinces)). Mêmes règles qu'en phase 1, sans recouvrement avec les segments des deux phases, et distincts de ceux de la phase 1.
 - **Doublons** : une part `part_doublons`. Une fraction `1 − part_ancres_phase1` vient de la phase 2 ; le reste est fait de segments de la phase 1 : ce sont les **ancres**, qui mesurent la dérive du jugement d'une phase à l'autre.
 
 ### 4.4 Blocs et ordre de lecture
@@ -159,24 +162,26 @@ Lancée **par Grégoire**, sur son PC, avec `config_local.yaml` et la graine sec
 
 ### 4.5 Extraction du signal
 
-- Lecture avec `mne.io.read_raw_edf`, en ne gardant que les voies utiles et la fenêtre [début − 45 s ; fin + 45 s].
-- Rééchantillonnage à **256 Hz** si la fréquence d'origine diffère, avec un filtre anti-repliement (`resample_poly`).
+- Lecture avec `mne.io.read_raw_edf`, en ne gardant que les voies utiles et la fenêtre [début − 45 s ; fin + 45 s], gardée telle quelle dans le cache du dossier secret.
+- Rééchantillonnage à **256 Hz** si la fréquence d'origine diffère, avec un filtre anti-repliement (`resample_poly`). Les EDF de l'étude sont à 256 Hz (`fs_orig`) : c'est une sécurité.
 - Stockage **en référence d'enregistrement**, la moyenne étant retirée sur chaque voie. Les montages et les filtres sont calculés par l'application.
 - Quantification en **int16**, avec une échelle par voie et par segment (en µV par pas). La résolution doit être de 0,1 µV ou mieux, sauf si l'amplitude l'interdit, ce qu'on consigne.
-- **Remplissage à une longueur commune** : 90 s plus la plus longue durée de stimulation. Ainsi, tous les segments ont exactement la même taille, ce qui empêche de distinguer un fantôme, un type ou un doublon par la taille. La longueur utile est stockée **dans la partie chiffrée**.
-- Métadonnées de chaque segment, toutes chiffrées et **rien d'autre** :
+- **Fenêtre fixe dans le paquet** : `construire_paquets.py` découpe dans le cache, pour chaque segment, la même fenêtre autour du **début** de la stimulation : la fenêtre affichée (`fenetre_affichee_s`, relative au début) plus la marge de filtrage de chaque côté, soit [début − 45 s ; début + 45 s]. Tous les segments ont ainsi exactement la même taille, le même `i_t0` et la même longueur utile, ce qui empêche de distinguer un fantôme, un type ou un doublon par la taille ou par la géométrie. Aucun nouveau tirage ni aucune nouvelle extraction : le cache couvre cette fenêtre, ce que le script vérifie avant de construire.
+- Métadonnées de chaque segment, toutes chiffrées et **rien d'autre** (l'application refuse un segment qui en porte d'autres) :
+  - `store_id` ;
   - `fs` (256) ;
-  - les voies canoniques : `Fp1, Fp2, T3, C3, C4, T4, O1, O2`, et `ECG` si elle existe ;
+  - les voies canoniques : `Fp1, Fp2, T3, C3, C4, T4, O1, O2`, et `ECG` si elle existe, avec `ecg_present` ;
   - les échelles ;
-  - `i_t0` ;
-  - `duree_stim_s` ;
-  - `n_utile`.
+  - `i_t0`, `n_utile` et `n_total`, identiques pour tous les segments.
+- La durée de la stimulation n'est **pas** transmise à l'application : elle reste uniquement dans la clé secrète (`onset_s`, `fin_s`).
 
 ### 4.6 Paquets produits
 
-- `paquet_L1_phase1.relec` et `paquet_L2_phase1.relec`, puis les mêmes pour la phase 2. Chaque paquet contient tous les segments de la phase et le plan de lecture de ce lecteur, en plus des segments d'entraînement en phase 1. Ses mots de passe sont propres à chaque paquet.
+- Les paquets sont construits par un script séparé, **`construire_paquets.py`**, sans nouveau tirage. Il lit la clé, les plans et le cache des signaux dans le dossier secret. Avant de construire, il vérifie que leurs SHA-256 correspondent au journal de préparation et aux engagements, et il refuse en cas d'écart. Il refuse aussi d'écraser des paquets ou des mots de passe existants, sauf avec `--forcer`.
+- Il produit `paquets/paquet_L1_phase1.relec` et `paquets/paquet_L2_phase1.relec`, puis les mêmes pour la phase 2, tous en une fois. Ceux de la phase 2 ne sont distribués que plus tard. Chaque paquet contient tous les segments de la phase et le plan de lecture de ce lecteur, en plus des segments d'entraînement en phase 1. Chaque paquet a son propre mot de passe.
+- Après la construction, il fait les contrôles du § 4.9 et supprime les paquets si l'un d'eux échoue. Il n'affiche aucun mot de passe en console.
 - Plus tard, `paquet_CONS_phaseX.relec`, produit par `discordances.py` (§ 7).
-- Un `paquet_demo.relec`, **synthétique**, sert aux essais. Il est généré à la construction du site, avec le mot de passe `demo`.
+- Un `paquet_demo.relec`, **synthétique**, sert aux essais (`outils/generer_paquet_demo.py`). Il est généré à la construction du site. Son mot de passe de démonstration a le format du § 1.4 ; il est affiché sur l'écran de démo et tapé par l'utilisateur, pour que la démo fasse suivre le vrai parcours.
 
 ### 4.7 Dossier secret (`relecture_secret\`, sur le PC de Grégoire, hors du dépôt)
 
@@ -184,21 +189,25 @@ Ce dossier n'est ni distribué, ni versionné, ni placé dans un cloud. Une copi
 
 | Fichier | Contenu |
 |---|---|
-| `cle_segments.csv` | **La table de correspondance du tirage**, une ligne par présentation. Colonnes : `presentation_id, store_id, phase, bloc, rang_L1, rang_L2, categorie (appel/clap/pince/fantome/entrainement), doublon_de, ancre_phase1, eeg, pid, onset_s, fin_s, q_IR, tertile_q, voisin_s, voisin_affiche, recouvrement`. |
+| `cle_segments.csv` | **La table de correspondance du tirage**, une ligne par présentation. Colonnes : `presentation_id, store_id, phase, bloc, rang_L1, rang_L2, categorie (appel/clap/pince/fantome/entrainement), doublon_de, ancre_phase1, eeg, pid, onset_s, fin_s, q_IR, tertile_q, voisin_s, voisin_affiche, annotation_affichee, recouvrement`. |
 | `graine.txt` | La graine du tirage. |
-| `mots_de_passe.txt` | Un mot de passe par paquet : 6 mots tirés d'une liste française, ou 20 caractères aléatoires. |
+| `mots_de_passe.txt` | Un mot de passe par paquet, au format du § 1.4. Écrit par `construire_paquets.py`, seulement ici. |
+| `paquets/` | Les paquets `.relec`, avant leur distribution. |
 | `cache_signaux_phaseX.h5` | Les signaux extraits, en clair. Ils servent au paquet de consensus et à la vérification. |
 | `rapport_preparation.md` | Voir § 4.8. |
 | `journal_preparation.txt` | Versions, paramètres et SHA-256 de chaque sortie. |
+| `journal_paquets.txt` | Versions, SHA-256 des entrées vérifiées et des paquets, résultat des contrôles. |
+| `plan_CONS_phaseX.csv`, `journal_consensus_phaseX.txt` | Plan du paquet de consensus (avec le segment de chaque présentation) et traçabilité de `discordances.py`. |
+| `releve_phaseX.csv`, `releve_long_phaseX.csv`, `consensus_phaseX.csv`, `journal_levee_phaseX.txt` | Sorties de `lever_aveugle.py` (§ 7). |
 
-`preparer_segments.py` écrit aussi `engagements/phaseX.json` **dans le dépôt**. Ce fichier contient les SHA-256 de `cle_segments.csv`, de la graine, des plans et des paquets, la version du code et la date. Grégoire le committe **avant** de distribuer les paquets.
+`preparer_segments.py` écrit aussi `engagements/phaseX.json` **dans le dépôt**. Ce fichier contient les SHA-256 de `cle_segments.csv`, de la graine et des plans, la version du code et la date. `construire_paquets.py` y ajoute les SHA-256 des paquets. Grégoire committe les engagements des deux phases **ensemble, une seule fois**, avant de distribuer les paquets de phase 1.
 
 ### 4.8 Rapport de préparation, à valider par Grégoire avant toute distribution
 
 Il contient :
 - les effectifs par phase, catégorie, EEG et patient ;
 - les exclusions et leur motif (bords de l'enregistrement, voies manquantes) ;
-- la distribution de `voisin_s` et la part de `voisin_affiche`, vrais segments contre fantômes ;
+- la distribution de `voisin_s` et les parts de `voisin_affiche` et d'`annotation_affichee`, vrais segments contre fantômes ; le rapport précise qu'elles sont calculées sur [début − 40 s ; fin + 40 s] et qu'elles seront recalculées à l'analyse sur la fenêtre affichée ;
 - les durées de stimulation par catégorie ;
 - la composition de chaque bloc ;
 - l'écart entre les deux présentations de chaque doublon ;
@@ -213,29 +222,30 @@ Il contient :
 - Les effectifs sont conformes ; aucun `store_id` n'est présenté deux fois.
 - Les doublons sont à au moins 3 blocs d'écart, et les segments d'un même EEG à au moins 5 positions.
 - Chaque bloc contient la proportion cible de fantômes, à un segment près.
-- L'écart de `voisin_affiche` entre vrais segments et fantômes ne dépasse pas 5 points.
 - Le déchiffrement d'essai de chaque paquet redonne les signaux du cache, à la quantification près.
 
 ## 5. Format du paquet chiffré (`.relec`)
 
-- **En-tête en clair** :
-  - le mot magique `RELEC1` ;
-  - un JSON court : `version_format`, `kdf` (`PBKDF2-SHA256`), `iterations` (600000), `sel` (base64), `taille_bloc_chiffre` et `n_blocs_chiffres`.
+- **Disposition du fichier** (entiers petit-boutistes sauf mention) : le mot magique `RELEC1` (6 octets), la longueur de l'en-tête (uint32), l'en-tête JSON, puis les blocs chiffrés n° 0, 1, …, tous de la même taille.
+- **En-tête en clair** : un JSON court : `version_format`, `kdf` (`PBKDF2-SHA256`), `iterations` (600000), `sel` (base64, 16 octets), `taille_bloc_chiffre` et `n_blocs_chiffres`.
 
-  Rien d'autre en clair : ni lecteur, ni phase, ni effectif réel.
-- **Bloc chiffré n° 0, l'index**, qui contient :
+  Rien d'autre en clair : ni lecteur, ni phase, ni effectif réel. Le **nombre de blocs** et la **taille du fichier** sont en revanche visibles.
+- **Bloc chiffré n° 0, l'index**, complété par des zéros jusqu'à la taille d'un bloc. Il contient :
   - le code du lecteur et la phase ;
   - l'identifiant du paquet ;
   - `version_app_attendue` ;
   - le plan (`rang, bloc, presentation_id, store_id, entrainement`) ;
   - la correspondance entre `store_id` et numéro de bloc chiffré ;
-  - les réglages d'affichage (`config_lecture`).
-- **Blocs chiffrés suivants** : un segment chacun, tous de la même taille. Les identifiants sont mélangés au hasard dans le fichier.
+  - les réglages d'affichage (`config_lecture`) ;
+  - la géométrie des segments (nombre de voies, nombre d'échantillons).
+- **Blocs chiffrés suivants** : un segment chacun, tous de la même taille. Le clair d'un segment contient ses métadonnées (JSON, dans une zone de taille fixe), puis le signal en int16, voie par voie, sur les 9 voies (`Fp1, Fp2, T3, C3, C4, T4, O1, O2, ECG`), complété par des zéros (ECG à zéro s'il manque). Les segments sont placés dans le fichier selon une permutation aléatoire.
 - **Chiffrement de chaque bloc** :
-  - AES-256-GCM, avec un IV aléatoire de 12 octets propre à chaque bloc ;
-  - données associées (AAD) = identifiant du paquet + numéro du bloc, pour qu'on ne puisse ni intervertir ni substituer des blocs.
+  - AES-256-GCM, avec un IV aléatoire de 12 octets propre à chaque bloc ; un bloc = IV | chiffré | tag (16 octets) ;
+  - données associées (AAD) de l'index = mot magique, longueur et en-tête en clair, octet pour octet : on ne peut pas modifier l'en-tête ;
+  - données associées d'un segment = identifiant du paquet (ASCII) ‖ numéro du bloc (uint32 gros-boutiste), pour qu'on ne puisse ni intervertir ni substituer des blocs.
+- **Mot de passe** : saisie insensible à la casse ; les tirets et les espaces sont ignorés ; le collage est accepté.
 - **Lecture côté navigateur** : seulement l'en-tête et l'index à l'ouverture. Chaque segment est lu ensuite à la demande, par `File.slice`, puis déchiffré en mémoire. Le fichier n'est jamais entièrement en mémoire.
-- **Production côté Python** avec la bibliothèque `cryptography` (`AESGCM`, `PBKDF2HMAC`). Un test d'interopérabilité vérifie qu'un paquet produit en Python se déchiffre dans le navigateur (§ 9).
+- **Production côté Python** avec la bibliothèque `cryptography` (`AESGCM`, `PBKDF2HMAC`), dans `preparation/relec.py`. Un test d'interopérabilité vérifie qu'un paquet produit en Python se déchiffre dans le navigateur (§ 9).
 - **Taille indicative** : quelques centaines de Mo par paquet. Les paquets circulent par un **partage sécurisé du CHU** ou une clé USB chiffrée. **Jamais par GitHub, ni par un cloud grand public.**
 
 ## 6. Application web
@@ -248,10 +258,12 @@ Il contient :
   2. on tape le mot de passe, qui n'est jamais stocké ;
   3. l'application déchiffre l'index et contrôle la version : si elle ne correspond pas à `version_app_attendue`, un avertissement s'affiche et l'écart est consigné.
 - **Première utilisation**, une fois par lecteur et par navigateur :
-  - **profil** : code (lu dans le paquet), initiales, spécialité, années de lecture d'EEG, EEG de réanimation lus par mois, DIU d'EEG (oui ou non) ;
+  - **profil** : code (lu dans le paquet), initiales, spécialité, années de lecture d'EEG, EEG de réanimation lus par mois, DIU d'EEG (oui ou non). Pour le code `CONS`, le profil se réduit aux initiales des deux relecteurs (§ 6.6) ;
   - **calibration de l'écran** : on ajuste un rectangle à la largeur d'une carte bancaire (85,60 mm), ce qui donne des pixels CSS par mm. Le zoom du navigateur doit être à 100 %. Si le zoom ou le `devicePixelRatio` change, l'application demande une nouvelle calibration ;
-  - **consignes** (annexe A), à lire et à valider.
-- **Mode démo** : un bouton charge `paquet_demo.relec` (synthétique), pour essayer l'outil sans aucune donnée réelle.
+  - **consignes** (annexe A), à lire et à valider (case « J'ai lu et compris ces consignes ») ; l'empreinte SHA-256 du texte validé est consignée.
+  - Profil, calibration et empreinte des consignes sont gardés dans une base propre au lecteur (`relecture_lecteur_<code>`, magasin `meta`) : ils ne sont pas redemandés pour un autre paquet du même lecteur dans le même navigateur. Ils sont recopiés dans la base du paquet et consignés dans son journal.
+- **Mode démo** : un bouton charge `paquet_demo.relec` (synthétique) depuis le site, pour essayer l'outil sans aucune donnée réelle. Le mot de passe de démonstration est affiché à l'écran, et l'utilisateur le tape. Ce paquet est généré à chaque construction du site et n'est jamais versionné.
+- **Fenêtre étroite** : sous 1280 px de large, un avertissement non bloquant s'affiche ; chaque passage sous ou au-dessus du seuil est consigné (`fenetre_etroite`, avec la largeur en px).
 
 ### 6.2 Entraînement
 
@@ -272,9 +284,9 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
   - 10 s ou 30 s, avec un bouton « 10 s / 30 s » ou la touche `P` ; 10 s par défaut ;
   - à l'ouverture, la page est **centrée sur t = 0** ;
   - les flèches `←` et `→` passent à la page précédente ou suivante, `Maj` + flèche avance d'une demi-page, et `Origine` recentre la page ;
-  - la navigation est bornée à [−40 s ; fin + 40 s].
+  - la navigation est bornée à [−40 s ; +40 s] autour du début de la stimulation, pour tous les segments (`fenetre_affichee_s`) ; la frise de position couvre le même intervalle.
 - **Temps** : axe en secondes relatives, de −40 à +40, avec une grille verticale toutes les secondes. La base de temps effective est affichée en mm/s.
-- **Marqueur** : une ligne verticale « Stim » à t = 0. Si la durée est positive, une bande gris clair va jusqu'à la fin, marquée par une ligne en pointillé. Le style est le même pour tous les segments.
+- **Marqueur** : une seule ligne verticale « Stim » à t = 0 (début de la stimulation), sans bande ni ligne de fin. Le marqueur, l'axe et la frise sont strictement identiques pour tous les segments.
 - **Sensibilité** :
   - **10 µV/mm à l'ouverture**, avec la valeur en cours **affichée en permanence** (« Sensibilité : 10 µV/mm ») ;
   - modifiable par une liste déroulante, par des boutons `+` / `−` ou par `↑` / `↓`, avec les paliers 3, 5, 7, 10, 15, 20, 30, 50, 70 et 100 µV/mm ;
@@ -308,46 +320,56 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
 ### 6.5 Déroulement
 
 - **Blocs.** À la fin de chaque bloc :
-  1. l'export se télécharge automatiquement (§ 6.7) ;
-  2. un écran rappelle de l'envoyer à Grégoire et conseille une pause ;
+  1. l'export se télécharge automatiquement, dans le geste même de la dernière validation du bloc (§ 6.7) ;
+  2. un écran affiche le nom exact du fichier et l'endroit où le navigateur l'a probablement rangé (dossier Téléchargements), propose « Télécharger à nouveau », rappelle de l'envoyer à Grégoire et conseille une pause ;
   3. le lecteur choisit de continuer ou de quitter.
 - **Reprise** exacte après une fermeture ou un plantage. On recharge le paquet, on retape le mot de passe, et la lecture repart à la présentation en cours.
 - **Pas de retour** sur une ancienne réponse, sauf `Ctrl+Z` sur la dernière.
-- **Verrouillage** après 15 minutes d'inactivité : le signal et la clé dérivée sont effacés de la mémoire, et le mot de passe est redemandé.
+- **Verrouillage** après 15 minutes d'inactivité (`verrouillage_inactivite_min`, annexe D) : le signal et la clé dérivée sont effacés de la mémoire, et le mot de passe est redemandé.
+  - Au déverrouillage, la clé est redérivée à partir du mot de passe et l'index est redéchiffré ; son empreinte SHA-256 doit être celle de l'index ouvert au départ, sinon le paquet est refusé.
+  - Un mauvais mot de passe laisse l'écran verrouillé, sans rien perdre : la page, les pages vues et la cotation en cours sont reprises telles quelles, et le temps actif ne compte pas la période verrouillée.
+  - Entrées consignées : `verrouillage`, `deverrouillage`, `deverrouillage_refuse`.
 
 ### 6.6 Mode consensus
 
 Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
 
-- Code `CONS` ; les deux relecteurs sont ensemble devant le même écran.
+- Code `CONS` ; les deux relecteurs sont ensemble devant le même écran. Le profil enregistre leurs deux initiales (`initiales_l1`, `initiales_l2`), différentes l'une de l'autre, et rien d'autre.
 - Même interface, mêmes questions, même case artefact.
-- **Les réponses individuelles ne s'affichent pas.**
+- **Les réponses individuelles n'apparaissent nulle part** : ni à l'écran, ni dans le paquet `CONS`, ni dans l'export du consensus. L'application n'a aucun champ pour elles.
 - Le temps est enregistré.
 
 ### 6.7 Enregistrement, traçabilité et progression
 
-- **Stockage local** dans IndexedDB, dans une base propre à chaque lecteur et à chaque paquet (`relecture_<code>_<id_paquet>`). Le signal n'y est **jamais** stocké. L'application demande `navigator.storage.persist()` pour que le navigateur n'efface pas la base.
+- **Stockage local** dans IndexedDB, dans une base propre à chaque lecteur et à chaque paquet (`relecture_<code>_<id_paquet>`), avec trois magasins : `journal`, `reponses` et `meta`. Le signal n'y est **jamais** stocké. L'application demande `navigator.storage.persist()` pour que le navigateur n'efface pas la base ; la réponse est consignée. Un paquet ne s'ouvre que dans un seul onglet à la fois.
 - **Ce qui est stocké**
-  - **Profil** et **calibration**.
-  - **Réponses**, une par présentation :
+  - **Profil** et **calibration** (magasin `meta`), recopiés depuis la base du lecteur (§ 6.1).
+  - **Réponses**, une par présentation, **toutes en entiers** (aucun nombre à virgule) :
     - identification : `lecteur, phase, bloc, rang, presentation_id, store_id, entrainement` ;
     - réponse et types : `reponse (oui/non/ininterpretable), type_acceleration, type_ralentissement, type_sirpids, type_autre, autre_texte, artefact` ;
-    - temps : `t_affichage, t_validation, duree_active_s`, sans les inactivités de plus de 3 min ;
-    - lecture et réglages : `n_pages_vues, longueur_page_finale, sensibilite_finale, filtres_finaux, rouverte` ;
+    - temps : `t_affichage_ms` et `t_validation_ms` (ms depuis l'époque Unix), `duree_active_ms`, sans les inactivités de plus de 3 min ;
+    - lecture et réglages : `n_pages_vues, longueur_page_finale` (s), `sensibilite_finale` (µV/mm), `filtres_finaux` = `{passe_haut_mHz, passe_bas_mHz, coupe_bande}`, `rouverte` ;
     - traçabilité : `version_app, sha256_paquet`.
-  - **Journal en ajout seul** : chaque action est horodatée (ouverture, navigation, changement de sensibilité, de filtre ou de page, réponse, réouverture, pause, verrouillage). Chaque entrée porte le SHA-256 de l'entrée précédente : c'est une **chaîne d'empreintes**, et toute modification après coup devient détectable.
-- **Sauvegarde** après chaque validation.
-- **Export** `export_<code>_phase<x>_bloc<yy>_<AAAAMMJJ-HHMM>.json`, produit automatiquement en fin de bloc et à la demande.
-  - Il est **cumulatif** : profil, calibration, toutes les réponses et tout le journal, empreinte de tête de la chaîne, version de l'application et SHA-256 du paquet.
+  - **Journal en ajout seul** : chaque action est consignée (ouverture, empreinte du paquet, calibration, affichage d'une présentation, navigation, changement de sensibilité, de filtre ou de page, validation, réouverture, pause et reprise, fin de bloc, export, import, fenêtre étroite, zoom modifié, version différente, verrouillage, quitter).
+    - Entrée : `{n, session, horodatage_ms, t_mono_ms, type, details, empreinte_precedente, empreinte}`. `session` est un identifiant aléatoire tiré à chaque ouverture ; `t_mono_ms` vient de `performance.now()`.
+    - `empreinte` = SHA-256 (hexadécimal) du **JSON canonique** de l'entrée privée de son champ `empreinte` ; la première entrée a pour `empreinte_precedente` 64 zéros. C'est une **chaîne d'empreintes** : toute modification après coup devient détectable.
+    - JSON canonique, identique dans l'application et en Python : `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")`. Clés en lettres ASCII, chiffres et `_` ; nombres entiers seulement.
+    - La chaîne s'ouvre, à chaque session, par une entrée `ouverture` : `lecteur, id_paquet, version_app, commit_app`. Le `sha256_paquet`, calculé en flux (tranches de 4 Mo, dans un Web Worker), est consigné dans une entrée `empreinte_paquet` dès qu'il est connu.
+    - **Les réponses se reconstruisent à partir du seul journal** : chaque entrée `validation` contient la réponse complète, et chaque `reouverture` (Ctrl+Z) son rang. La réponse en vigueur est la dernière validation du rang, sauf si une réouverture l'a suivie.
+- **Sauvegarde** après chaque validation : la réponse et son entrée de journal s'écrivent dans la même transaction.
+- **Reprise** : à l'ouverture, la chaîne locale est vérifiée et rejouée ; elle doit redonner exactement les réponses stockées.
+- **Export** `export_<code>_phase<x>_bloc<yy>_<AAAAMMJJ-HHMM>.json`, produit automatiquement en fin de bloc et à la demande. Le bloc d'entraînement s'exporte sous `bloc00`. Le téléchargement de fin de bloc part dans le geste de la dernière validation, pour que le navigateur ne le bloque pas.
+  - Il est **cumulatif** : `format, version_app, commit_app, exporte_le, id_paquet, lecteur, phase, sha256_paquet, profil, calibration, reponses, n_entrees, empreinte_tete, journal`.
   - Il ne contient **aucune donnée patient** : seulement des identifiants aléatoires et des réponses.
   - Il est envoyé à Grégoire par la messagerie du CHU.
-- **Import d'une sauvegarde** : un export peut être réimporté pour reprendre la lecture sur un autre ordinateur ou dans un autre navigateur. La chaîne est vérifiée à l'import.
-- **Progression visible par le lecteur** : blocs terminés, segments restants, temps estimé.
+- **Import d'une sauvegarde** : un export peut être réimporté pour reprendre la lecture sur un autre ordinateur ou dans un autre navigateur. Le profil le suit ; la calibration, propre à l'écran, est refaite. Il est refusé si la chaîne, `n_entrees`, l'empreinte de tête ou le rejeu des réponses ne concordent pas, s'il ne correspond pas au paquet (`id_paquet`, lecteur, `sha256_paquet`), ou si la base locale n'est ni vide ni un préfixe de la chaîne importée.
+- **Vérification hors de l'application** : `python suivi/chaine.py <export.json> …` applique les mêmes contrôles (chaîne, tête, `n_entrees`, rejeu). Avec plusieurs exports d'un même lecteur et d'un même paquet, il vérifie aussi que chacun prolonge le précédent (rangés par nombre d'entrées). `suivi.py` et `lever_aveugle.py` s'appuieront sur ce module.
+- **Progression visible par le lecteur** : blocs terminés, présentations restantes, temps estimé (médiane du temps actif par présentation × présentations restantes).
 - **Progression suivie par Grégoire** : avec `suivi.py`, à partir des exports (§ 7).
 
 ### 6.8 Sécurité dans le navigateur
 
-- **CSP** posée en `<meta>` : `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`.
+- **CSP** posée en `<meta>` : `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. Un test vérifie sa présence et son contenu dans le site construit.
 - Aucune ressource tierce, et aucun service worker qui mettrait des données en cache.
 - La clé dérivée est stockée comme `CryptoKey` non exportable. Les tampons de signal sont mis à zéro quand on change de segment.
 - Aucun `console.log` de données.
@@ -361,10 +383,13 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
   - la part d'artefacts ;
   - le contrôle d'intégrité : la chaîne est valide, et chaque export prolonge bien le précédent.
 - **`discordances.py`** lit les exports de L1 et L2 d'une phase et retient les segments uniques dont les **premières** présentations divergent (oui/non, oui/ininterprétable, non/ininterprétable). Il en tire `paquet_CONS_phaseX.relec`, à partir du cache des signaux, dans un nouvel ordre et avec de nouveaux identifiants. Il n'utilise pas la clé.
+  - Les exports sont reconnus par le SHA-256 de leur paquet, tel qu'engagé dans `engagements/phaseX.json`. Ils doivent être intègres (chaîne, rejeu, chaque export prolongeant le précédent) et complets ; sinon, refus.
+  - La correspondance entre présentations et segments vient du cache. La première présentation d'un segment est, pour chaque lecteur, celle qu'il a lue en premier. En phase 2, les segments déjà présents en phase 1 sont écartés.
+  - Le paquet a la même taille de bloc que ceux des relecteurs ; il est vérifié par déchiffrement d'essai (§ 4.9). Sorties dans le dossier secret : le paquet, `plan_CONS_phaseX.csv` (vide s'il n'y a aucune discordance), une ligne de `mots_de_passe.txt` (rien en console) et `journal_consensus_phaseX.txt`. Pas d'écrasement sans `--forcer`.
 - **`lever_aveugle.py`**
   1. Il refuse de tourner tant que L1, L2 et CONS ne sont pas complets, sauf avec `--partiel`, ce qui est consigné.
-  2. Il vérifie les chaînes d'empreintes et écrit le SHA-256 de chaque export final dans `engagements/verrou_phaseX.json`, qu'il faut committer **avant** la fusion.
-  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation) et `consensus_phaseX.csv` (une ligne par segment unique : L1, L2 et réponse finale). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
+  2. Il vérifie les chaînes d'empreintes (même avec `--partiel`) et écrit le SHA-256 de chaque export final, son empreinte de tête et celle de chaque paquet dans `engagements/verrou_phaseX.json`, puis s'arrête. Ce fichier doit être committé **avant** la fusion : relancé, le script vérifie qu'il est committé à l'identique et qu'il correspond toujours aux exports, sinon il refuse.
+  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation de la clé, avec les réponses de L1 et de L2), `releve_long_phaseX.csv` (une ligne par lecteur, L1, L2 et CONS, et par présentation : `lecteur, presentation_id, store_id`, réponse, types, artefact, temps, puis les colonnes de la clé, celles du segment pour une présentation du consensus) et `consensus_phaseX.csv` (une ligne par segment unique : L1 et L2 à la première présentation, CONS, réponse finale et son origine : accord, consensus ou manquante). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
   4. Il ne fait aucune statistique au-delà des effectifs.
 
   Ses sorties vont dans `relecture_secret\`, jamais dans le dépôt.
@@ -382,6 +407,7 @@ relecture-reactivite-eeg/
   web/                       # application (TypeScript + Vite), montages.json, filtres_sos.json
   tests/                     # pytest et Playwright ; données synthétiques générées à la volée
   engagements/               # empreintes SHA-256 seulement
+  docs/                      # guide de l'investigateur
   .github/workflows/         # tests, contrôle d'absence de données, build et déploiement Pages
 ```
 
@@ -401,7 +427,7 @@ relecture-reactivite-eeg/
 - **GitHub Actions**
   1. Tests Python et web, sur des données synthétiques générées dans le job.
   2. Build.
-  3. Déploiement Pages dans un dossier versionné `/vX.Y/`. Le paquet démo est généré dans le job à partir du générateur synthétique.
+  3. Déploiement Pages dans un dossier versionné `/vX.Y/`, une copie figée par tag `v*` (`outils/construire_site.py`, workflow `pages.yml`). Le paquet démo est généré dans le job à partir du générateur synthétique.
 
   Les artefacts du job ne contiennent jamais de donnée réelle, puisqu'aucune n'existe côté GitHub.
 - **Visibilité** : le dépôt peut être public, car il ne contient que du code. Si l'organisation le permet, on le garde privé, mais **le site Pages est public de toute façon**. C'est sans conséquence, puisqu'il ne sert que du code.
@@ -413,21 +439,26 @@ relecture-reactivite-eeg/
   - extraction : sur des EDF synthétiques générés à la volée (une douzaine de 20 min, 8 voies et ECG à 256 Hz, libellés variés, stimulations rapprochées, et un EDF à 512 Hz pour tester le rééchantillonnage) ;
   - pseudonymisation ;
   - format `.relec` : chiffrement, AAD, taille constante des blocs, déchiffrement d'essai ;
-  - scripts du § 7, sur des exports simulés, y compris des chaînes falsifiées, qui doivent être détectées.
+  - scripts du § 7 (`tests/test_suivi.py`), sur des paquets construits par le vrai chemin de préparation et des exports simulés au format de l'application (`outils/exports_synthetiques.py`) : discordances attendues retenues, seconde présentation d'un doublon et ancre écartées, paquet de consensus conforme ; chaînes falsifiées, exports incomplets ou d'un autre paquet refusés ; verrou accepté par le garde-fou, fusion refusée tant qu'il n'est pas committé ou s'il ne correspond plus aux exports ; levée partielle consignée.
 - **Web, unitaires (Vitest)**
   - montages : la différence, et la négativité vers le haut ;
   - filtres : écart inférieur à 1 % par rapport aux sorties de `scipy` de référence, générées par la CI ;
   - calibration et sensibilité : une sinusoïde de 10 Hz et 100 µV crête à crête mesure 10 mm (± 0,5 mm) à 10 µV/mm ;
-  - chaîne d'empreintes ;
+  - chaîne d'empreintes : JSON canonique et empreintes identiques à Python, dans les deux sens (test croisé), détection des altérations ;
+  - SHA-256 du paquet en flux, égal à `hashlib` ;
   - règles de validation de la cotation.
 - **Bout à bout (Playwright, avec Chromium, Firefox et WebKit)**
-  - charger le paquet démo, puis entraînement, deux blocs complets, export, rechargement et reprise, import d'une sauvegarde ;
+  - parcours complet (`bout_en_bout.spec.ts`) : charger le paquet démo depuis le site, première utilisation, entraînement, deux blocs complets avec leurs exports, verrouillage en plein bloc puis déverrouillage avec reprise exacte, rechargement et reprise, import d'une sauvegarde dans un navigateur vierge ; puis tous les exports revérifiés par `suivi/chaine.py` (chaînes intactes, chaque export prolongeant le précédent, réponses égales au rejeu du journal) ;
+  - chaîne complète sur données synthétiques (`chaine_complete.spec.ts`, préparée par `outils/generer_chaine_complete.py`) : préparation, paquets, exports simulés de L1 et de L2 avec des discordances, `discordances.py` ; puis séance de consensus complète dans le navigateur, avec ses exports, vérification par `chaine.py`, `lever_aveugle.py` en deux lancements (verrou, commit, fusion), et contrôle que chaque segment discordant a sa réponse CONS dans `consensus_phaseX.csv` ;
   - parcours à la souris seule, puis au clavier seul, en AZERTY et en QWERTY ;
   - verrouillage après inactivité ;
   - mode consensus.
 - **Interopérabilité du chiffrement** : un paquet produit par Python se déchiffre dans le navigateur, et un mauvais mot de passe est refusé proprement.
 - **Aucun réseau** : pendant tout le parcours, aucune requête ne sort de l'origine du site (Playwright surveille le réseau).
-- **Aveugle** : un même jeu de données synthétique contient vrais segments, fantômes et doublons. Les tests vérifient que le contenu de chaque paquet et le DOM ne laissent rien deviner (taille, ordre, identifiants, textes).
+- **Aveugle** : des paquets construits par le vrai chemin de préparation, à partir de la base synthétique (`outils/generer_paquet_aveugle.py`), contiennent vrais segments de plusieurs types, fantômes, doublons et ancres. Les tests vérifient que rien ne permet de les distinguer :
+  - côté paquets (`tests/test_aveugle.py`) : tous les blocs chiffrés ont la même taille ; les identifiants ont tous le même format, les blocs sont rangés au hasard et l'index les liste triés ; aucune colonne de la clé secrète n'apparaît dans l'en-tête, l'index ou les métadonnées des segments ; la géométrie des segments (`fs`, `i_t0`, `n_utile`, `n_total`) est la même pour tous ;
+  - côté application (`web/tests/navigateur/aveugle.spec.ts`, chaque paquet lu en entier) : le DOM (textes, attributs, classes, `data-*`, titres) est identique d'une présentation à l'autre, à contexte public égal ; le dessin (marqueur, frise, axe) et les bornes de navigation sont strictement identiques pour toutes les présentations, que la durée de stimulation de la clé soit nulle ou positive ; IndexedDB, localStorage, sessionStorage, journal, exports et console ne contiennent aucune clé ni valeur de la clé secrète, et la structure des entrées ne varie pas selon la catégorie.
+  - Le test échoue dès qu'un champ de catégorie ou de type apparaît quelque part ; il a été éprouvé en injectant de telles fuites.
 
 ## 10. Technique
 
@@ -443,7 +474,7 @@ relecture-reactivite-eeg/
 3. **J3** : format `.relec` et son test d'interopérabilité.
 4. **J4** : l'application web : écran, cotation, journal, export, import, consensus.
 5. **J5** : `suivi.py`, `discordances.py` et `lever_aveugle.py`.
-6. **J6** : déploiement Pages de `v1.0` avec le paquet démo, `README_relecteur.pdf` (2 pages : accès, chargement du paquet, calibration, raccourcis, consignes, envoi des exports) et `README_technique.md` (procédure de Grégoire, pas à pas).
+6. **J6** : déploiement Pages d'une version d'essai `v1.0-rc1`, testée par les relecteurs, puis de `v1.0`, avec le paquet démo, le guide du relecteur (`web/public/guide_relecteur.html`, publié aussi en PDF de 2 pages, `guide_relecteur.pdf` : accès, chargement du paquet, calibration, lecture, raccourcis, pauses, envoi des exports, problèmes) et le guide de l'investigateur (`docs/guide_investigateur.md` : procédure de Grégoire, pas à pas).
 
 Claude Code s'arrête à la fin de chaque jalon pour faire valider.
 
@@ -457,12 +488,12 @@ Claude Code s'arrête à la fin de chaque jalon pour faire valider.
 
 ---
 
-## Annexe A : consignes aux relecteurs (affichées dans l'application ; à valider avec eux)
+## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 17/12/2026)
 
 - **Ce que vous voyez.** Chaque segment est centré soit sur une stimulation (appel du prénom, claquement de mains ou stimulation nociceptive), soit sur un **instant sans stimulation**. Vous ne savez ni lequel, ni le type. Ne cherchez pas à le deviner : jugez le tracé.
 - **Réactivité** (terminologie ACNS 2021) : une modification de l'activité **cérébrale** de fond après la stimulation, en fréquence ou en amplitude, y compris une atténuation. Les artefacts seuls (muscle, mouvement, clignement) ne sont **pas** une réactivité : cochez « Artefact ».
-- **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui suivent la stimulation. Les montages longitudinal et transverse sont sur la même page.
-- **Réponses** : *oui*, *non* ou *ininterprétable* (tracé trop artefacté ou de qualité insuffisante pour juger). Si le tracé est interprétable mais que vous hésitez, choisissez la réponse la plus probable *(à valider)*.
+- **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui le suivent. Les montages longitudinal et transverse sont sur la même page.
+- **Réponses** : *oui*, *non* ou *ininterprétable* (tracé trop artefacté ou de qualité insuffisante pour juger). Si le tracé est interprétable mais que vous hésitez, choisissez la réponse la plus probable.
 - **Types, si oui** (plusieurs possibles) :
   - *accélération du rythme de base* : apparition ou augmentation de rythmes plus rapides, ou diminution des ondes lentes, avec ou sans atténuation d'amplitude ;
   - *ralentissement* : augmentation des ondes lentes δ–θ ou de leur amplitude (réactivité dite paradoxale) ;
@@ -482,8 +513,7 @@ Tenus **hors du dépôt**, dans le protocole daté, jusqu'à la levée d'aveugle
 ```yaml
 ecart_min_doublon_blocs: 3
 ecart_min_meme_eeg_positions: 5
-tolerance_voisin_affiche_points: 5
-fenetre_affichee_s: [-40, 40]      # après = à partir de la fin de la stimulation ; jugement sur toute la fenêtre
+fenetre_affichee_s: [-40, 40]      # relative au début de la stimulation ; jugement sur toute la fenêtre
 marge_filtre_s: 5
 fs_cible_Hz: 256
 quantification: {type: int16, resolution_max_uV: 0.1}

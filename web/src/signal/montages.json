@@ -1,0 +1,32 @@
+{
+  "description": "Montages affichés sur la même page, de haut en bas (CAHIER_DES_CHARGES.md, § 6.3). Une dérivation A–B vaut V(A) − V(B).",
+  "groupes": [
+    {
+      "nom": "longitudinal_8",
+      "derivations": [
+        ["Fp1", "T3"],
+        ["T3", "O1"],
+        ["Fp1", "C3"],
+        ["C3", "O1"],
+        ["Fp2", "C4"],
+        ["C4", "O2"],
+        ["Fp2", "T4"],
+        ["T4", "O2"]
+      ]
+    },
+    {
+      "nom": "transverse_5",
+      "derivations": [
+        ["Fp1", "Fp2"],
+        ["T3", "C3"],
+        ["C3", "C4"],
+        ["C4", "T4"],
+        ["O1", "O2"]
+      ]
+    },
+    {
+      "nom": "ecg",
+      "derivations": [["ECG", null]]
+    }
+  ]
+}

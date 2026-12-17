@@ -1,0 +1,24 @@
+# Modèle de configuration locale. Copier en config_local.yaml (non versionné)
+# sur le PC de préparation, puis renseigner les chemins et les paramètres.
+# Les valeurs du tirage viennent du protocole : ne jamais les écrire ici,
+# ni dans aucun fichier versionné (CLAUDE.md, règle 8).
+
+dossier_edf: null        # chemin du dossier des EDF
+racine_pipeline: null    # chemin du dossier des sorties du pipeline
+dossier_secret: null     # chemin du dossier secret, hors du dépôt
+# Facultatif : dossier des fichiers *_10s_metadata.xlsx s'il n'est pas
+# <racine_pipeline>/epochs :
+# dossier_epochs: 'D:/chemin/vers/epochs'
+
+# Paramètres du tirage (valeurs du protocole) :
+phase1:
+  ratio_fantomes: null
+  part_doublons: null
+phase2:
+  n_par_patient: null    # 1 (par défaut si vide), ou "eeg" pour un par EEG
+  types: [clap, pince]
+  ratio_fantomes: null
+  part_doublons: null
+  part_ancres_phase1: null
+taille_bloc: null
+n_entrainement: null

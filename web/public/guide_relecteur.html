@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide du relecteur — relecture de la réactivité EEG</title>
+<link rel="icon" href="data:,">
+<style>
+  @page { size: A4; margin: 11mm 12mm 10mm; }
+  * { box-sizing: border-box; }
+  body { font: 9.6pt/1.36 system-ui, "Segoe UI", Roboto, Arial, sans-serif; color: #1d1d1f; margin: 0 auto; max-width: 186mm; padding: 6mm 0; }
+  h1 { font-size: 15pt; margin: 0 0 1mm; color: #1f3f8f; }
+  .sous-titre { margin: 0 0 3mm; color: #555; }
+  h2 { font-size: 10.6pt; margin: 3.2mm 0 1.2mm; color: #1f3f8f; border-bottom: 0.4mm solid #c9d3ea; padding-bottom: 0.6mm; break-after: avoid; }
+  p, ul, ol { margin: 0 0 1.4mm; }
+  ul, ol { padding-left: 5mm; }
+  li { margin: 0 0 0.5mm; }
+  kbd { font: 600 8.6pt/1 ui-monospace, Consolas, monospace; border: 0.25mm solid #999; border-bottom-width: 0.5mm; border-radius: 1mm; padding: 0.3mm 1mm; background: #f6f6f6; white-space: nowrap; }
+  table { border-collapse: collapse; width: 100%; margin: 0.5mm 0 1.6mm; break-inside: avoid; }
+  th, td { border: 0.25mm solid #c8c8c8; padding: 0.8mm 1.6mm; text-align: left; vertical-align: top; }
+  th { background: #eef1f8; }
+  .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6mm; }
+  .encadre { border: 0.4mm solid #1f3f8f; border-radius: 1.5mm; padding: 1.6mm 2.4mm; background: #f5f7fc; margin: 1.6mm 0; }
+  .saut { break-before: page; }
+  .pied { color: #666; font-size: 8pt; margin-top: 2mm; }
+  @media screen { body { padding: 10mm 6mm; } .saut { break-before: auto; margin-top: 8mm; } }
+</style>
+</head>
+<body>
+<h1>Guide du relecteur</h1>
+<p class="sous-titre">Relecture à l'aveugle de la réactivité EEG — étude PRONOSTICLINIC. Les consignes complètes s'affichent dans l'application, à la première utilisation.</p>
+
+<div class="encadre">
+  <b>En bref.</b> Ouvrez le site à l'adresse reçue, chargez votre paquet <code>.relec</code>, tapez votre mot de passe, puis lisez et cotez les segments bloc par bloc. À la fin de chaque bloc, un fichier d'export se télécharge : <b>envoyez-le</b> par la messagerie du CHU. Rien d'autre n'est envoyé : l'application fonctionne entièrement dans votre navigateur.
+</div>
+
+<div class="deux">
+<div>
+<h2>1. Ce qu'il vous faut</h2>
+<ul>
+  <li>Un ordinateur avec un écran de <b>1920 × 1080</b> au moins, et Chrome, Edge ou Firefox récent. Zoom du navigateur à <b>100 %</b> (<kbd>Ctrl</kbd>+<kbd>0</kbd>).</li>
+  <li>Une <b>carte bancaire</b> (ou toute carte au format carte bancaire) pour calibrer l'écran.</li>
+  <li>Votre <b>paquet</b> <code>.relec</code>, reçu par le partage sécurisé du CHU ou sur une clé USB chiffrée.</li>
+  <li>Votre <b>mot de passe</b> (16 caractères), reçu par un autre canal. Ne l'écrivez nulle part ; ne l'envoyez à personne.</li>
+</ul>
+
+<h2>2. Ouvrir le paquet</h2>
+<ol>
+  <li>Ouvrez l'adresse <b>versionnée</b> que l'investigateur vous a donnée, de la forme <code>https://g-cane.github.io/relecture-reactivite-eeg/v1.0/</code>. Gardez-la en favori : utilisez toujours la même.</li>
+  <li>Choisissez le fichier <code>.relec</code>, tapez le mot de passe (majuscules ou minuscules ; tirets facultatifs), puis <b>Ouvrir</b>.</li>
+  <li>À chaque session, la lecture reprend exactement où vous l'aviez laissée, dans le même navigateur.</li>
+</ol>
+<p>Pour essayer sans aucune donnée : bouton <b>Essayer avec le paquet de démonstration</b> (son mot de passe est affiché à l'écran ; signaux simulés, aucune donnée de patient).</p>
+
+<h2>3. Première utilisation (une fois)</h2>
+<ul>
+  <li><b>Profil</b> : initiales, spécialité, expérience de lecture.</li>
+  <li><b>Calibration</b> : posez la carte sur l'écran et ajustez le rectangle à sa largeur avec <b>−</b> et <b>+</b>. Ainsi, 10 µV/mm valent vraiment 10 µV par millimètre. Si le zoom change, l'application redemande la calibration.</li>
+  <li><b>Consignes</b> : lisez-les, cochez « J'ai lu et compris ces consignes ».</li>
+</ul>
+<p>La phase 1 commence par quelques segments d'<b>entraînement</b>, signalés comme tels. Vous pouvez en parler librement avec l'autre relecteur ; pour tous les autres segments, pas d'échange avant la séance de consensus.</p>
+</div>
+
+<div>
+<h2>4. L'écran de lecture</h2>
+<ul>
+  <li>De haut en bas : bipolaire <b>longitudinal</b> (8 dérivations), <b>transverse</b> (5), puis l'<b>ECG</b> s'il existe. Négativité vers le haut.</li>
+  <li>Le trait vertical <b>« Stim »</b> marque t = 0. Le segment couvre <b>de −40 s à +40 s</b> ; la page affichée fait <b>10 s</b> (ou 30 s) et s'ouvre centrée sur le marqueur.</li>
+  <li>La <b>frise « Position »</b>, sous la barre d'outils, montre où se trouve la page : un clic s'y rend directement.</li>
+  <li><b>Sensibilité</b> : 10 µV/mm à l'ouverture, toujours affichée ; ECG à part (100 µV/mm). Barre d'échelle : 50 µV sur 1 s. La base de temps effective est affichée en mm/s.</li>
+  <li><b>Filtres</b> (bouton « Filtres ») : passe-haut 0,5 Hz, passe-bas 70 Hz et coupe-bande 50 Hz par défaut. Sensibilité, filtres et longueur de page restent réglés d'un segment à l'autre.</li>
+  <li>En-tête : phase, bloc, segment, et la progression.</li>
+</ul>
+
+<h2>5. Coter un segment</h2>
+<ol>
+  <li>Parcourez toute la fenêtre, avant et après le marqueur.</li>
+  <li>Réponse : <b>Oui</b>, <b>Non</b> ou <b>Ininterprétable</b>.</li>
+  <li>Si oui : un ou plusieurs <b>types</b> (accélération du rythme de base, ralentissement, SIRPIDs, autre, à décrire en quelques mots).</li>
+  <li>Cochez <b>Artefact</b> dès qu'un artefact gêne ou accompagne la lecture après la stimulation, quelle que soit la réponse.</li>
+  <li><b>Valider</b> (<kbd>Entrée</kbd>) : la réponse est enregistrée et le segment suivant s'affiche. Une erreur ? <b>Rouvrir la précédente</b> (<kbd>Ctrl</kbd>+<kbd>Z</kbd>), tant que le bloc n'est pas fini.</li>
+</ol>
+<p>Pas de limite de temps : comptez 30 à 60 s par segment.</p>
+</div>
+</div>
+
+<h2 class="saut">6. Raccourcis clavier (AZERTY comme QWERTY ; aucun sur les chiffres)</h2>
+<table>
+  <thead><tr><th>Touche</th><th>Action</th><th>Touche</th><th>Action</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>O</kbd> <kbd>N</kbd> <kbd>I</kbd></td><td>Oui, Non, Ininterprétable</td><td><kbd>←</kbd> <kbd>→</kbd></td><td>Page précédente, suivante</td></tr>
+    <tr><td><kbd>A</kbd> <kbd>R</kbd> <kbd>S</kbd> <kbd>X</kbd></td><td>Types : accélération, ralentissement, SIRPIDs, autre</td><td><kbd>Maj</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>Demi-page</td></tr>
+    <tr><td><kbd>T</kbd></td><td>Artefact</td><td><kbd>Origine</kbd></td><td>Recentrer la page sur le marqueur</td></tr>
+    <tr><td><kbd>Entrée</kbd></td><td>Valider</td><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Sensibilité : agrandir, réduire les tracés</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Rouvrir le segment précédent</td><td><kbd>P</kbd></td><td>Page de 10 s ou de 30 s</td></tr>
+    <tr><td><kbd>Échap</kbd></td><td>Pause (tracé masqué) ; <kbd>Échap</kbd> à nouveau pour reprendre</td><td>Souris</td><td>Tous les boutons, la frise, les listes</td></tr>
+  </tbody>
+</table>
+
+<div class="deux">
+<div>
+<h2>7. Pauses, blocs et verrouillage</h2>
+<ul>
+  <li>Les segments sont groupés en <b>blocs</b>. Faites une pause entre deux blocs ; pas plus de 3 blocs par jour de préférence.</li>
+  <li>En fin de bloc : <b>Continuer</b>, ou <b>Quitter</b> pour reprendre plus tard (rechargez simplement le paquet).</li>
+  <li><b>Pause</b> (<kbd>Échap</kbd>) : le tracé est masqué et le temps n'est pas compté.</li>
+  <li>Après <b>15 min sans activité</b>, la lecture se <b>verrouille</b> : retapez le mot de passe pour reprendre au même endroit.</li>
+  <li>Un paquet ne s'ouvre que dans <b>un seul onglet</b> à la fois.</li>
+</ul>
+
+<h2>8. Envoyer vos exports</h2>
+<ul>
+  <li>À la fin de chaque bloc, un fichier <code>export_&lt;code&gt;_phase&lt;x&gt;_bloc&lt;yy&gt;_&lt;date&gt;.json</code> se télécharge (dossier <i>Téléchargements</i>). L'entraînement s'exporte sous <code>bloc00</code>.</li>
+  <li><b>Envoyez-le</b> à l'investigateur par la messagerie du CHU. Il est cumulatif : le dernier contient tout. Ne le modifiez pas : toute modification est détectée.</li>
+  <li>Le téléchargement n'est pas parti ? <b>Télécharger à nouveau</b> sur l'écran de fin de bloc. Le bouton <b>Exporter</b>, en haut à droite, en produit un à tout moment.</li>
+  <li>Le fichier ne contient que des identifiants aléatoires et vos réponses : aucune donnée de patient.</li>
+</ul>
+</div>
+
+<div>
+<h2>9. En cas de problème</h2>
+<table>
+  <thead><tr><th>Situation</th><th>Que faire</th></tr></thead>
+  <tbody>
+    <tr><td>Mot de passe refusé</td><td>Vérifiez qu'il s'agit du bon paquet ; retapez-le. Mot de passe perdu : demandez-le à l'investigateur, par téléphone ou en personne.</td></tr>
+    <tr><td>Autre ordinateur ou autre navigateur</td><td>À l'ouverture, dépliez « Reprendre sur un autre ordinateur… », choisissez votre <b>dernier export</b>, puis ouvrez le paquet : la lecture reprend là où il s'arrête.</td></tr>
+    <tr><td>Données du navigateur effacées</td><td>Même procédure, avec votre dernier export. À défaut, prévenez l'investigateur.</td></tr>
+    <tr><td>Export introuvable</td><td>Cherchez <code>export_</code> dans <i>Téléchargements</i>, ou utilisez <b>Exporter</b>.</td></tr>
+    <tr><td>Avertissement de version</td><td>Vous n'êtes pas sur l'adresse attendue : prévenez l'investigateur avant de continuer.</td></tr>
+    <tr><td>Fenêtre trop étroite, tracés trop petits</td><td>Agrandissez la fenêtre (1280 px au moins), zoom à 100 %, puis refaites la calibration si elle est demandée.</td></tr>
+    <tr><td>Toute autre difficulté</td><td>Notez ce qui s'est passé (écran, heure) et contactez l'investigateur. N'essayez pas de corriger un fichier.</td></tr>
+  </tbody>
+</table>
+</div>
+</div>
+<p class="pied">Guide du relecteur, version de l'application 1.0. Ce guide résume l'usage de l'outil ; il ne remplace pas les consignes affichées dans l'application.</p>
+</body>
+</html>
