@@ -23,6 +23,41 @@ export function borner(debutS: number, b: Bornes): number {
   return Math.min(b.max, Math.max(b.min, debutS));
 }
 
+/**
+ * Début de la page qui contient l'instant `tS` (clic sur la frise) : la page est
+ * centrée sur `tS`, puis bornée ; elle contient toujours `tS` si `tS` est dans la fenêtre.
+ */
+export function pageContenant(tS: number, pageS: number, b: Bornes): number {
+  return borner(tS - pageS / 2, b);
+}
+
+/**
+ * Abscisse (px) d'un instant sur la frise de position : `minS` (début de la
+ * fenêtre) au bord gauche, `maxS` (fin) au bord droit, croissante entre les deux.
+ */
+export function abscisseFrise(tS: number, minS: number, maxS: number, gauche: number, largeur: number): number {
+  return gauche + ((tS - minS) / (maxS - minS)) * largeur;
+}
+
+/** Inverse d'`abscisseFrise`, bornée à [minS ; maxS] (clic sur la frise). */
+export function tempsFrise(xPx: number, minS: number, maxS: number, gauche: number, largeur: number): number {
+  const u = (xPx - gauche) / Math.max(1, largeur);
+  return minS + Math.min(1, Math.max(0, u)) * (maxS - minS);
+}
+
+/**
+ * Repères de la frise : un toutes les `pasS` secondes, de `minS` à `maxS`. t = 0 est
+ * le marqueur « Stim » ; les autres portent leur temps signé (« −40 s »… « +40 s »).
+ */
+export function reperesFrise(minS: number, maxS: number, pasS = 10): { t: number; libelle: string }[] {
+  const reperes: { t: number; libelle: string }[] = [];
+  for (let t = Math.ceil(minS / pasS) * pasS; t <= maxS; t += pasS) {
+    const libelle = t === 0 ? "Stim" : `${t > 0 ? "+" : "−"}${Math.abs(t)} s`;
+    reperes.push({ t: t + 0, libelle });
+  }
+  return reperes;
+}
+
 /** Page centrée sur t = 0 (à l'ouverture et sur « Origine »). */
 export function debutCentre(pageS: number, b: Bornes): number {
   return borner(-pageS / 2, b);

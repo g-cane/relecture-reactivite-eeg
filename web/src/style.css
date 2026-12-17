@@ -166,7 +166,7 @@ kbd {
 .zone-frise .frise {
   display: block;
   width: 100%;
-  height: 24px;
+  height: 38px; /* HAUTEUR_FRISE (src/lecture/frise.ts) */
   cursor: pointer;
 }
 

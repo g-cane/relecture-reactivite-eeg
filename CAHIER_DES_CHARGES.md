@@ -284,7 +284,7 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
   - 10 s ou 30 s, avec un bouton « 10 s / 30 s » ou la touche `P` ; 10 s par défaut ;
   - à l'ouverture, la page est **centrée sur t = 0** ;
   - les flèches `←` et `→` passent à la page précédente ou suivante, `Maj` + flèche avance d'une demi-page, et `Origine` recentre la page ;
-  - la navigation est bornée à [−40 s ; +40 s] autour du début de la stimulation, pour tous les segments (`fenetre_affichee_s`) ; la frise de position couvre le même intervalle.
+  - la navigation est bornée à [−40 s ; +40 s] autour du début de la stimulation, pour tous les segments (`fenetre_affichee_s`) ; la frise de position couvre le même intervalle, −40 s au bord gauche et +40 s au bord droit, le marqueur au milieu, avec un repère libellé toutes les 10 s (« −40 s »… « Stim »… « +40 s ») ; la barre de la page avance vers la droite avec « page suivante » et touche le bord gauche sur la première page, le bord droit sur la dernière ; un clic sur la frise ouvre la page qui contient l'instant visé.
 - **Temps** : axe en secondes relatives, de −40 à +40, avec une grille verticale toutes les secondes. La base de temps effective est affichée en mm/s.
 - **Marqueur** : une seule ligne verticale « Stim » à t = 0 (début de la stimulation), sans bande ni ligne de fin. Le marqueur, l'axe et la frise sont strictement identiques pour tous les segments.
 - **Sensibilité** :
@@ -451,6 +451,7 @@ relecture-reactivite-eeg/
   - parcours complet (`bout_en_bout.spec.ts`) : charger le paquet démo depuis le site, première utilisation, entraînement, deux blocs complets avec leurs exports, verrouillage en plein bloc puis déverrouillage avec reprise exacte, rechargement et reprise, import d'une sauvegarde dans un navigateur vierge ; puis tous les exports revérifiés par `suivi/chaine.py` (chaînes intactes, chaque export prolongeant le précédent, réponses égales au rejeu du journal) ;
   - chaîne complète sur données synthétiques (`chaine_complete.spec.ts`, préparée par `outils/generer_chaine_complete.py`) : préparation, paquets, exports simulés de L1 et de L2 avec des discordances, `discordances.py` ; puis séance de consensus complète dans le navigateur, avec ses exports, vérification par `chaine.py`, `lever_aveugle.py` en deux lancements (verrou, commit, fusion), et contrôle que chaque segment discordant a sa réponse CONS dans `consensus_phaseX.csv` ;
   - parcours à la souris seule, puis au clavier seul, en AZERTY et en QWERTY ;
+  - sens du temps (`frise.spec.ts`, et `affichage.test.ts` côté unitaire) : la frise suit la navigation dans le bon sens, en pages de 10 et de 30 s, et un clic ouvre la page de l'instant visé ; un paquet à dents de scie sur T3 (`generer_paquet_demo.py --dents-de-scie`) vérifie que le tracé monte de gauche à droite et que sa première chute tombe sous le marqueur, à 40 s du début de la fenêtre ;
   - verrouillage après inactivité ;
   - mode consensus.
 - **Interopérabilité du chiffrement** : un paquet produit par Python se déchiffre dans le navigateur, et un mauvais mot de passe est refusé proprement.
