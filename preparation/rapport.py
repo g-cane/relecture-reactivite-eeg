@@ -192,6 +192,11 @@ def ecrire_rapport(
         p.append(_md(pd.crosstab(excl["motif_exclusion"], excl["categorie"]), index=True) + "\n")
 
     p.append("## 5. Stimulations et annotations voisines\n")
+    p.append(
+        "`voisin_affiche` et `annotation_affichee` sont calculées sur "
+        "[début − 40 s ; fin + 40 s] ; elles seront recalculées à l'analyse sur la "
+        "fenêtre affichée.\n"
+    )
     lignes = []
     for phase, vrais in ((1, ["appel"]), (2, ["clap", "pince"])):
         u = uniques[uniques["phase"] == phase]

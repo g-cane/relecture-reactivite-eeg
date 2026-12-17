@@ -129,6 +129,8 @@ def test_preparation_conforme(preparation):
         assert (secret / "rapport_figures" / fig).is_file()
     rapport = (secret / "rapport_preparation.md").read_text(encoding="utf-8")
     assert "aucun écart" in rapport.lower() or "conformes" in rapport.lower()
+    assert "calculées sur [début − 40 s ; fin + 40 s]" in rapport
+    assert "recalculées à l'analyse sur la fenêtre affichée" in rapport
 
 
 def test_graine_lue_dans_le_dossier_secret(preparation):

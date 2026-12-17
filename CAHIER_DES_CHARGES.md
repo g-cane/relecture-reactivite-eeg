@@ -198,7 +198,7 @@ Ce dossier n'est ni distribué, ni versionné, ni placé dans un cloud. Une copi
 | `journal_preparation.txt` | Versions, paramètres et SHA-256 de chaque sortie. |
 | `journal_paquets.txt` | Versions, SHA-256 des entrées vérifiées et des paquets, résultat des contrôles. |
 | `plan_CONS_phaseX.csv`, `journal_consensus_phaseX.txt` | Plan du paquet de consensus (avec le segment de chaque présentation) et traçabilité de `discordances.py`. |
-| `releve_phaseX.csv`, `consensus_phaseX.csv`, `journal_levee_phaseX.txt` | Sorties de `lever_aveugle.py` (§ 7). |
+| `releve_phaseX.csv`, `releve_long_phaseX.csv`, `consensus_phaseX.csv`, `journal_levee_phaseX.txt` | Sorties de `lever_aveugle.py` (§ 7). |
 
 `preparer_segments.py` écrit aussi `engagements/phaseX.json` **dans le dépôt**. Ce fichier contient les SHA-256 de `cle_segments.csv`, de la graine et des plans, la version du code et la date. `construire_paquets.py` y ajoute les SHA-256 des paquets. Grégoire committe les engagements des deux phases **ensemble, une seule fois**, avant de distribuer les paquets de phase 1.
 
@@ -207,7 +207,7 @@ Ce dossier n'est ni distribué, ni versionné, ni placé dans un cloud. Une copi
 Il contient :
 - les effectifs par phase, catégorie, EEG et patient ;
 - les exclusions et leur motif (bords de l'enregistrement, voies manquantes) ;
-- la distribution de `voisin_s` et les parts de `voisin_affiche` et d'`annotation_affichee`, vrais segments contre fantômes ;
+- la distribution de `voisin_s` et les parts de `voisin_affiche` et d'`annotation_affichee`, vrais segments contre fantômes ; le rapport précise qu'elles sont calculées sur [début − 40 s ; fin + 40 s] et qu'elles seront recalculées à l'analyse sur la fenêtre affichée ;
 - les durées de stimulation par catégorie ;
 - la composition de chaque bloc ;
 - l'écart entre les deux présentations de chaque doublon ;
@@ -389,7 +389,7 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
 - **`lever_aveugle.py`**
   1. Il refuse de tourner tant que L1, L2 et CONS ne sont pas complets, sauf avec `--partiel`, ce qui est consigné.
   2. Il vérifie les chaînes d'empreintes (même avec `--partiel`) et écrit le SHA-256 de chaque export final, son empreinte de tête et celle de chaque paquet dans `engagements/verrou_phaseX.json`, puis s'arrête. Ce fichier doit être committé **avant** la fusion : relancé, le script vérifie qu'il est committé à l'identique et qu'il correspond toujours aux exports, sinon il refuse.
-  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation de la clé, avec les réponses de L1 et de L2) et `consensus_phaseX.csv` (une ligne par segment unique : L1 et L2 à la première présentation, CONS, réponse finale et son origine : accord, consensus ou manquante). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
+  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation de la clé, avec les réponses de L1 et de L2), `releve_long_phaseX.csv` (une ligne par lecteur, L1, L2 et CONS, et par présentation : `lecteur, presentation_id, store_id`, réponse, types, artefact, temps, puis les colonnes de la clé, celles du segment pour une présentation du consensus) et `consensus_phaseX.csv` (une ligne par segment unique : L1 et L2 à la première présentation, CONS, réponse finale et son origine : accord, consensus ou manquante). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
   4. Il ne fait aucune statistique au-delà des effectifs.
 
   Ses sorties vont dans `relecture_secret\`, jamais dans le dépôt.
@@ -438,7 +438,7 @@ relecture-reactivite-eeg/
   - extraction : sur des EDF synthétiques générés à la volée (une douzaine de 20 min, 8 voies et ECG à 256 Hz, libellés variés, stimulations rapprochées, et un EDF à 512 Hz pour tester le rééchantillonnage) ;
   - pseudonymisation ;
   - format `.relec` : chiffrement, AAD, taille constante des blocs, déchiffrement d'essai ;
-  - scripts du § 7 (`tests/test_suivi.py`), sur des paquets construits par le vrai chemin de préparation et des exports simulés au format de l'application (`tests/exports_synthetiques.py`) : discordances attendues retenues, seconde présentation d'un doublon et ancre écartées, paquet de consensus conforme ; chaînes falsifiées, exports incomplets ou d'un autre paquet refusés ; verrou accepté par le garde-fou, fusion refusée tant qu'il n'est pas committé ou s'il ne correspond plus aux exports ; levée partielle consignée.
+  - scripts du § 7 (`tests/test_suivi.py`), sur des paquets construits par le vrai chemin de préparation et des exports simulés au format de l'application (`outils/exports_synthetiques.py`) : discordances attendues retenues, seconde présentation d'un doublon et ancre écartées, paquet de consensus conforme ; chaînes falsifiées, exports incomplets ou d'un autre paquet refusés ; verrou accepté par le garde-fou, fusion refusée tant qu'il n'est pas committé ou s'il ne correspond plus aux exports ; levée partielle consignée.
 - **Web, unitaires (Vitest)**
   - montages : la différence, et la négativité vers le haut ;
   - filtres : écart inférieur à 1 % par rapport aux sorties de `scipy` de référence, générées par la CI ;
@@ -448,6 +448,7 @@ relecture-reactivite-eeg/
   - règles de validation de la cotation.
 - **Bout à bout (Playwright, avec Chromium, Firefox et WebKit)**
   - parcours complet (`bout_en_bout.spec.ts`) : charger le paquet démo depuis le site, première utilisation, entraînement, deux blocs complets avec leurs exports, verrouillage en plein bloc puis déverrouillage avec reprise exacte, rechargement et reprise, import d'une sauvegarde dans un navigateur vierge ; puis tous les exports revérifiés par `suivi/chaine.py` (chaînes intactes, chaque export prolongeant le précédent, réponses égales au rejeu du journal) ;
+  - chaîne complète sur données synthétiques (`chaine_complete.spec.ts`, préparée par `outils/generer_chaine_complete.py`) : préparation, paquets, exports simulés de L1 et de L2 avec des discordances, `discordances.py` ; puis séance de consensus complète dans le navigateur, avec ses exports, vérification par `chaine.py`, `lever_aveugle.py` en deux lancements (verrou, commit, fusion), et contrôle que chaque segment discordant a sa réponse CONS dans `consensus_phaseX.csv` ;
   - parcours à la souris seule, puis au clavier seul, en AZERTY et en QWERTY ;
   - verrouillage après inactivité ;
   - mode consensus.

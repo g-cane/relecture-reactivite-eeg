@@ -209,6 +209,7 @@ prolongeant le précédent.
    Le premier écrit `engagements/verrou_phase1.json` (empreintes des exports
    finaux) et s'arrête : le committer. Le second vérifie que le verrou est
    committé à l'identique et correspond aux exports, puis écrit
-   `releve_phase1.csv`, `consensus_phase1.csv` et `journal_levee_phase1.txt`
+   `releve_phase1.csv`, `releve_long_phase1.csv`, `consensus_phase1.csv` et
+   `journal_levee_phase1.txt`
    dans le dossier secret. `--partiel` accepte des lectures incomplètes ;
    c'est consigné dans le journal de levée.

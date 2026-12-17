@@ -1,7 +1,7 @@
 """Scripts du § 7 : suivi.py, discordances.py et lever_aveugle.py.
 
 Paquets construits par le vrai chemin de préparation (outils/generer_paquet_aveugle.py),
-exports simulés au format de l'application (tests/exports_synthetiques.py). Les
+exports simulés au format de l'application (outils/exports_synthetiques.py). Les
 réponses sont choisies pour que les discordances attendues soient connues : sur des
 premières présentations (retenues), sur une seconde présentation de doublon et sur
 une ancre de phase 2 (écartées).
@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from outils import exports_synthetiques as es
 from outils import generer_paquet_aveugle as gpa
 from outils import verifier_absence_donnees as vad
 from preparation import relec
@@ -27,7 +28,6 @@ from suivi import discordances as disc
 from suivi import lever_aveugle as lev
 from suivi import suivi as sv
 from suivi.exports import charger, regrouper
-from tests import exports_synthetiques as es
 
 
 @pytest.fixture(scope="module")
@@ -365,6 +365,21 @@ def test_levee_complete(etude, tmp_path, capsys):
     assert len(r) == (d["cle"]["phase"] == "1").sum()
     piege = r[(r["segment_id"] == sc["piege_doublon"]) & (r["doublon_de"] != "")]
     assert (piege["l2_reponse"] == "non").all() and (piege["l1_reponse"] == "oui").all()
+    long = pd.read_csv(d["secret"] / "releve_long_phase1.csv", dtype=str, keep_default_na=False)
+    n1 = (d["cle"]["phase"] == "1").sum()
+    assert long["lecteur"].value_counts().to_dict() == {
+        "L1": n1,
+        "L2": n1,
+        "CONS": len(sc["discordants"]),
+    }
+    assert list(long.columns[:4]) == ["lecteur", "presentation_id", "store_id", "rang"]
+    assert {"t_affichage_ms", "duree_active_ms", "categorie", "segment_id"} <= set(long.columns)
+    lc = long[long["lecteur"] == "CONS"]
+    assert set(lc["segment_id"]) == sc["discordants"] and (lc["reponse"] == "oui").all()
+    assert (lc["categorie"] != "").all() and (lc["doublon_de"] == "").all()
+    assert set(lc["presentation_id"]).isdisjoint(d["cle"]["presentation_id"])
+    l2 = long[(long["lecteur"] == "L2") & (long["segment_id"] == sc["piege_doublon"])]
+    assert sorted(l2["reponse"]) == ["non", "oui"]
     out = capsys.readouterr().out
     assert f"consensus : {len(sc['discordants'])}" in out
     assert "partiel : non" in (d["secret"] / "journal_levee_phase1.txt").read_text("utf-8")

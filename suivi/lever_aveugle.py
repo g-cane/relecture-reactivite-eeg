@@ -11,6 +11,9 @@ Deux temps, deux lancements :
    l'identique, il fusionne les exports et la clé et écrit, dans le dossier secret :
    - ``releve_phaseX.csv`` : une ligne par présentation de la clé, avec les réponses
      de L1 et de L2 ;
+   - ``releve_long_phaseX.csv`` : une ligne par lecteur (L1, L2, CONS) et par
+     présentation, avec la réponse, les types, l'artefact, les temps et les colonnes
+     de la clé ;
    - ``consensus_phaseX.csv`` : une ligne par segment unique, avec la réponse de L1
      et de L2 à sa première présentation, celle du consensus s'il y a lieu, et la
      réponse finale (commune si L1 = L2, celle du consensus sinon) ;
@@ -67,6 +70,33 @@ CHAMPS_RELEVE = (
     "duree_active_ms",
     "n_pages_vues",
     "rouverte",
+)
+# Relevé long : champs de chaque réponse, puis les colonnes de la clé.
+CHAMPS_RELEVE_LONG = (
+    "rang",
+    "reponse",
+    "type_acceleration",
+    "type_ralentissement",
+    "type_sirpids",
+    "type_autre",
+    "autre_texte",
+    "artefact",
+    "t_affichage_ms",
+    "t_validation_ms",
+    "duree_active_ms",
+    "n_pages_vues",
+    "rouverte",
+)
+# Colonnes de la clé propres à une présentation (et non au segment) : pour une
+# présentation du consensus, elles sont vides, sauf le bloc, celui du plan CONS.
+PROPRES_A_LA_PRESENTATION = (
+    "presentation_id",
+    "store_id",
+    "bloc",
+    "rang_L1",
+    "rang_L2",
+    "doublon_de",
+    "ancre_phase1",
 )
 COLONNES_SEGMENT = ("presentation_id", "segment_id", "categorie", "eeg", "pid", "q_IR", "tertile_q")
 
@@ -152,6 +182,40 @@ def _reponses_par_presentation(x: Lecture | None) -> dict[str, dict]:
     return {str(r["presentation_id"]): r for r in x.reponses if not r.get("entrainement")}
 
 
+def releve_long(
+    cle: pd.DataFrame, plan_cons: pd.DataFrame, lectures: dict[str, Lecture]
+) -> pd.DataFrame:
+    """Une ligne par lecteur (L1, L2, CONS) et par présentation : réponse, types,
+    artefact, temps, puis les colonnes de la clé (celles du segment pour CONS)."""
+    autres = [c for c in cle.columns if c not in ("presentation_id", "store_id")]
+    colonnes = ["lecteur", "presentation_id", "store_id", *CHAMPS_RELEVE_LONG, *autres]
+    lignes = []
+    for lecteur in ("L1", "L2"):
+        x = lectures.get(lecteur)
+        par_pres = {str(r["presentation_id"]): r for r in (x.reponses if x else [])}
+        for _, c in cle.iterrows():
+            r = par_pres.get(c["presentation_id"], {})
+            lignes.append(
+                {"lecteur": lecteur, **{k: r.get(k, "") for k in CHAMPS_RELEVE_LONG}, **c.to_dict()}
+            )
+    premiere = cle[cle["doublon_de"] == ""].drop_duplicates("segment_id").set_index("segment_id")
+    x = lectures.get(LECTEUR_CONS)
+    par_store = {str(r["store_id"]): r for r in (x.reponses if x else [])}
+    for _, ligne in plan_cons.iterrows():
+        seg = premiere.loc[ligne["segment_id"]].to_dict() | {"segment_id": ligne["segment_id"]}
+        seg |= {k: "" for k in PROPRES_A_LA_PRESENTATION}
+        seg |= {
+            "presentation_id": ligne["presentation_id"],
+            "store_id": ligne["store_id"],
+            "bloc": ligne["bloc"],
+        }
+        r = par_store.get(ligne["store_id"], {})
+        lignes.append(
+            {"lecteur": LECTEUR_CONS, **{k: r.get(k, "") for k in CHAMPS_RELEVE_LONG}, **seg}
+        )
+    return pd.DataFrame(lignes, columns=colonnes)
+
+
 def fusionner(config, lectures: dict[str, Lecture], phase: int) -> dict[str, int]:
     secret = config.dossier_secret
     cle = pd.read_csv(secret / "cle_segments.csv", dtype=str, keep_default_na=False)
@@ -167,6 +231,9 @@ def fusionner(config, lectures: dict[str, Lecture], phase: int) -> dict[str, int
     releve.to_csv(secret / f"releve_phase{phase}.csv", index=False)
 
     plan_cons = pd.read_csv(secret / nom_plan_cons(phase), dtype=str, keep_default_na=False)
+    releve_long(cle, plan_cons, lectures).to_csv(
+        secret / f"releve_long_phase{phase}.csv", index=False
+    )
     cons_par_store = {
         str(r["store_id"]): str(r["reponse"])
         for r in (lectures[LECTEUR_CONS].reponses if LECTEUR_CONS in lectures else [])
