@@ -1,7 +1,7 @@
 // Mini-frise de position (sous la barre d'outils) : toute la fenêtre de lecture,
 // de −40 s à +40 s autour du début de la stimulation, la page affichée en
 // surbrillance et le marqueur Stim.
-// Un clic centre la page sur l'instant visé. Dessinée dans un canvas : le DOM ne
+// Un clic ouvre la page qui contient l'instant visé (centrée sur lui, puis bornée). Dessinée dans un canvas : le DOM ne
 // porte aucune durée.
 
 export interface EtatFrise {
@@ -11,6 +11,7 @@ export interface EtatFrise {
   pageS: number;
 }
 
+import { abscisseFrise, tempsFrise } from "./geometrie";
 import { MARGES } from "./trace";
 
 const HAUTEUR = 24;
@@ -37,8 +38,7 @@ export class Frise {
   temps(xPx: number, largeurPx: number): number | null {
     const e = this.#etat;
     if (!e) return null;
-    const u = (xPx - GAUCHE) / Math.max(1, largeurPx - GAUCHE - DROITE);
-    return e.minS + Math.min(1, Math.max(0, u)) * (e.maxS - e.minS);
+    return tempsFrise(xPx, e.minS, e.maxS, GAUCHE, largeurPx - GAUCHE - DROITE);
   }
 
   dessiner(e: EtatFrise): void {
@@ -52,7 +52,7 @@ export class Frise {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const l = largeur - GAUCHE - DROITE;
-    const x = (t: number) => GAUCHE + ((t - e.minS) / (e.maxS - e.minS)) * l;
+    const x = (t: number) => abscisseFrise(t, e.minS, e.maxS, GAUCHE, l);
     ctx.clearRect(0, 0, largeur, HAUTEUR);
     ctx.fillStyle = "#444";
     ctx.font = "11px system-ui, sans-serif";

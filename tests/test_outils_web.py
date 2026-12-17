@@ -88,3 +88,26 @@ def test_paquet_demo_options(tmp_path):
     assert p.index["version_app_attendue"] == "9.9.9"
     sha = (tmp_path / (gpd.NOM_PAQUET + ".sha256")).read_text(encoding="utf-8").split()[0]
     assert sha == hashlib.sha256((tmp_path / gpd.NOM_PAQUET).read_bytes()).hexdigest()
+
+
+def test_paquet_dents_de_scie(tmp_path):
+    """Motif de contrôle du sens du temps : première chute exactement à t = 0 (40 s
+    après le début de la fenêtre affichée), rampes croissantes ensuite."""
+    gpd.main([str(tmp_path), "--dents-de-scie"])
+    p = relec.ouvrir_paquet(tmp_path / gpd.NOM_PAQUET, gpd.MOT_DE_PASSE_DEMO)
+    lecture = p.index["config_lecture"]
+    k = relec.VOIES.index("T3")
+    a = gpd.AMPLITUDE_DENTS_UV
+    for ligne in p.index["plan"]:
+        meta, donnees = p.segment(ligne["store_id"])
+        assert meta["ecg_present"] is False
+        assert not np.any(np.delete(donnees, k, axis=0))  # seule T3 porte le motif
+        t3 = donnees[k] * meta["echelles_uV"][k]
+        i0, fs = meta["i_t0"], meta["fs"]
+        debut_affiche = i0 + round(lecture["fenetre_affichee_s"][0] * fs)
+        assert i0 - debut_affiche == 40 * 256  # le marqueur tombe à 40 s
+        assert t3[i0 - 1] == pytest.approx(a, abs=0.1)  # plateau juste avant
+        assert t3[i0] == pytest.approx(0, abs=0.1)  # chute exactement à t = 0
+        assert np.all(np.diff(t3[i0 : i0 + 256]) > 0)  # rampe croissante sur 1 s
+        assert t3[i0 + 256] == pytest.approx(0, abs=0.1)  # chute suivante à t = 1 s
+        assert not np.any(t3[: i0 - 256])  # rien avant −1 s

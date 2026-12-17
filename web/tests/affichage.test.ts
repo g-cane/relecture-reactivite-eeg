@@ -1,11 +1,15 @@
 // Calibration, sensibilité et géométrie de l'affichage (§ 9).
 import { describe, expect, it } from "vitest";
 import {
+  abscisse,
+  abscisseFrise,
   borner,
   bornesPage,
   debutCentre,
   mmParSeconde,
+  pageContenant,
   palierVoisin,
+  tempsFrise,
 } from "../src/lecture/geometrie";
 import { PreparateurSignal } from "../src/lecture/signal";
 import { dessiner, disposer, type Pinceau, pointsTrace } from "../src/lecture/trace";
@@ -41,6 +45,34 @@ function segmentSinus(): Segment {
     effacer: () => donnees.fill(0),
   };
 }
+
+/** Segment de 90 s (fenêtre extraite : −45 s à +45 s) : T3 = f(t), t en s depuis le marqueur ; le reste à zéro. */
+function segmentT3(f: (tS: number) => number): Segment {
+  const nUtile = 90 * FS;
+  const iT0 = 45 * FS;
+  const echelle = 0.1;
+  const donnees = new Int16Array(VOIES.length * nUtile);
+  const k = VOIES.indexOf("T3");
+  for (let j = 0; j < nUtile; j++) donnees[k * nUtile + j] = Math.round(f((j - iT0) / FS) / echelle);
+  return {
+    meta: {
+      store_id: "x",
+      fs: FS,
+      voies: [...VOIES],
+      ecg_present: false,
+      echelles_uV: VOIES.map(() => echelle),
+      i_t0: iT0,
+      n_utile: nUtile,
+      n_total: nUtile,
+    },
+    donnees,
+    effacer: () => donnees.fill(0),
+  };
+}
+
+/** Motif sur T3 : 0 avant −1 s, plateau de A µV de −1 s à 0, puis rampes croissantes de 1 s qui retombent à 0. */
+const A_UV = 60;
+const dentsDeScie = (t: number) => (t < -1 ? 0 : t < 0 ? A_UV : A_UV * (t - Math.floor(t)));
 
 describe("calibration", () => {
   it("donne des px par mm à partir de la largeur de la carte", () => {
@@ -115,6 +147,169 @@ describe("pages et navigation", () => {
 
   it("affiche la base de temps effective", () => {
     expect(mmParSeconde(1200, 4, 10)).toBe(30);
+  });
+});
+
+describe("frise de position : conversion temps ↔ abscisse", () => {
+  // Fenêtre de la configuration : −40 s à +40 s ; zone utile de la frise de 95 à 1605 px.
+  const [MIN, MAX, G, L] = [-40, 40, 95, 1510];
+
+  it("place −40 s au bord gauche, +40 s au bord droit et le marqueur (t = 0) au milieu, à 40 s", () => {
+    expect(abscisseFrise(MIN, MIN, MAX, G, L)).toBe(G);
+    expect(abscisseFrise(MAX, MIN, MAX, G, L)).toBe(G + L);
+    expect(abscisseFrise(0, MIN, MAX, G, L)).toBe(G + L / 2);
+    expect(abscisseFrise(0, MIN, MAX, G, L) - G).toBeCloseTo((40 / 80) * L, 9);
+  });
+
+  it("est strictement croissante : un instant plus tardif est plus à droite", () => {
+    for (let t = MIN; t < MAX; t += 0.5) {
+      expect(abscisseFrise(t + 0.5, MIN, MAX, G, L)).toBeGreaterThan(abscisseFrise(t, MIN, MAX, G, L));
+    }
+  });
+
+  it("le clic (abscisse → temps) est l'inverse exact, borné à la fenêtre", () => {
+    for (let t = MIN; t <= MAX; t += 2.5) {
+      expect(tempsFrise(abscisseFrise(t, MIN, MAX, G, L), MIN, MAX, G, L)).toBeCloseTo(t, 9);
+    }
+    expect(tempsFrise(G, MIN, MAX, G, L)).toBe(MIN);
+    expect(tempsFrise(G + L, MIN, MAX, G, L)).toBe(MAX);
+    expect(tempsFrise(0, MIN, MAX, G, L)).toBe(MIN);
+    expect(tempsFrise(5000, MIN, MAX, G, L)).toBe(MAX);
+  });
+
+  it("un clic ouvre la page qui contient l'instant cliqué, en pages de 10 s comme de 30 s", () => {
+    for (const page of [10, 30]) {
+      const b = bornesPage(40, 40, page);
+      for (let t = MIN; t <= MAX; t += 0.25) {
+        const debut = pageContenant(t, page, b);
+        expect(debut).toBeGreaterThanOrEqual(b.min);
+        expect(debut).toBeLessThanOrEqual(b.max);
+        expect(t).toBeGreaterThanOrEqual(debut);
+        expect(t).toBeLessThanOrEqual(debut + page);
+      }
+    }
+  });
+});
+
+describe("frise de position : état après navigation", () => {
+  const [MIN, MAX, G, L] = [-40, 40, 95, 1510];
+  /** Barre de la page sur la frise : [gauche, droite] en px. */
+  const barre = (debut: number, page: number): [number, number] => [
+    abscisseFrise(debut, MIN, MAX, G, L),
+    abscisseFrise(debut + page, MIN, MAX, G, L),
+  ];
+
+  for (const page of [10, 30]) {
+    it(`page de ${page} s : « page suivante » pousse la barre à droite jusqu'au bord, « précédente » jusqu'au bord gauche`, () => {
+      const b = bornesPage(40, 40, page);
+      let debut = debutCentre(page, b);
+      // À l'ouverture : la barre est centrée sur le marqueur.
+      const [g0, d0] = barre(debut, page);
+      expect((g0 + d0) / 2).toBeCloseTo(abscisseFrise(0, MIN, MAX, G, L), 9);
+      // Page suivante (même pas que le bouton et la flèche →) : la barre va vers la droite.
+      let precedente = g0;
+      for (;;) {
+        const suivant = borner(debut + page, b);
+        if (suivant === debut) break;
+        debut = suivant;
+        const [g] = barre(debut, page);
+        expect(g).toBeGreaterThan(precedente);
+        precedente = g;
+      }
+      expect(debut).toBe(MAX - page);
+      expect(barre(debut, page)[1]).toBe(G + L); // dernière page : collée à droite
+      // Page précédente : la barre revient vers la gauche.
+      for (;;) {
+        const avant = borner(debut - page, b);
+        if (avant === debut) break;
+        debut = avant;
+        const [g] = barre(debut, page);
+        expect(g).toBeLessThan(precedente);
+        precedente = g;
+      }
+      expect(debut).toBe(MIN);
+      expect(barre(debut, page)[0]).toBe(G); // première page : collée à gauche
+      // La largeur de la barre est la part de la fenêtre affichée.
+      const [g, d] = barre(debut, page);
+      expect(d - g).toBeCloseTo((page / 80) * L, 9);
+    });
+  }
+
+  it("frise et tracé suivent le même sens : l'instant au bord gauche du tracé est au bord gauche de la barre", () => {
+    for (const debut of [-40, -5, 12, 30]) {
+      const page = 10;
+      // Tracé : le début de la page est au bord gauche de la zone des traces.
+      expect(abscisse(debut, debut, page, 95, 1510)).toBe(95);
+      expect(abscisse(debut + page, debut, page, 95, 1510)).toBe(95 + 1510);
+      // Frise : le même instant est au bord gauche de la barre.
+      expect(barre(debut, page)[0]).toBe(abscisseFrise(debut, MIN, MAX, G, L));
+    }
+  });
+});
+
+describe("sens du temps dans le tracé", () => {
+  const P = { largeur: 1510, hauteur: 900, pxParMm: 3.78, uvParMmEeg: 10, uvParMmEcg: 100 };
+
+  it("rampe croissante sur T3 (sans filtre) : Fp1–T3 monte de gauche à droite, le marqueur tombe à 40 s", () => {
+    // Fp1–T3 = Fp1 − T3 = −rampe : la négativité est vers le haut, le tracé monte.
+    const nUtile = 90 * FS;
+    const iT0 = 45 * FS;
+    const rampe = Float64Array.from({ length: nUtile }, (_, j) => -(j / FS));
+    const signal = {
+      groupes: [{ nom: "longitudinal", lignes: [{ derivation: { libelle: "Fp1–T3", a: "Fp1", b: "T3", ecg: false }, valeursUv: rampe }] }],
+      fs: FS,
+      iT0,
+      nUtile,
+    } as unknown as Parameters<typeof disposer>[0];
+    for (const [debutS, pageS] of [[-40, 10], [-5, 10], [30, 10], [-40, 30], [10, 30]] as const) {
+      const p = { ...P, debutS, pageS };
+      const d = disposer(signal, p);
+      const { x, y } = pointsTrace(d.lignes[0]!, signal, d, p);
+      for (let k = 1; k < x.length; k++) {
+        expect(x[k]!).toBeGreaterThan(x[k - 1]!); // le temps avance de gauche à droite
+        expect(y[k]!).toBeLessThan(y[k - 1]!); // la rampe monte à l'écran
+      }
+      // Le bord gauche de la page est bien l'instant debutS.
+      const k0 = Math.round(debutS * FS + iT0) - Math.max(0, Math.floor(debutS * FS + iT0) - 1);
+      expect(x[k0]!).toBeCloseTo(d.gauche, 6);
+    }
+    // Le marqueur (t = 0) est l'échantillon i_t0, 40 s après le début de la fenêtre affichée (−40 s).
+    expect(iT0 - (45 - 40) * FS).toBe(40 * FS);
+    expect(abscisse(0, -40, 80, 0, 80)).toBe(40);
+  });
+
+  it("dents de scie à travers les vrais filtres : montée brutale à −1 s, chutes à 0, 1, 2… s, rampes montantes", () => {
+    const s = new PreparateurSignal(segmentT3(dentsDeScie)).preparer(FILTRES);
+    const p = { ...P, debutS: -5, pageS: 10 };
+    const d = disposer(s, p);
+    const ligne = d.lignes.find((l) => l.libelle === "Fp1–T3")!;
+    const { x, y } = pointsTrace(ligne, s, d, p);
+    const pxParS = d.largeur / p.pageS;
+    const xStim = abscisse(0, p.debutS, p.pageS, d.gauche, d.largeur);
+    // Sauts : variation de plus de la moitié de A sur 4 échantillons (≈ 16 ms).
+    const seuil = (A_UV / 2) * (P.pxParMm / P.uvParMmEeg);
+    const sauts: { x: number; sens: number }[] = [];
+    for (let k = 0; k + 4 < y.length; k++) {
+      const dy = y[k + 4]! - y[k]!;
+      if (Math.abs(dy) > seuil && (sauts.length === 0 || x[k]! - sauts.at(-1)!.x > 20)) {
+        let m = k; // point de pente maximale dans le saut
+        for (let i = k; i < k + 4; i++) if (Math.abs(y[i + 1]! - y[i]!) > Math.abs(y[m + 1]! - y[m]!)) m = i;
+        sauts.push({ x: (x[m]! + x[m + 1]!) / 2, sens: Math.sign(dy) });
+      }
+    }
+    // Une seule montée brutale (y diminue), à −1 s ; puis des chutes (y augmente) à 0, 1, … 5 s.
+    const montees = sauts.filter((v) => v.sens < 0);
+    const chutes = sauts.filter((v) => v.sens > 0);
+    expect(montees).toHaveLength(1);
+    expect(montees[0]!.x).toBeCloseTo(xStim - pxParS, -1);
+    expect(chutes.map((v) => Math.round((v.x - xStim) / pxParS) + 0)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(Math.abs(chutes[0]!.x - xStim)).toBeLessThan(2); // la première chute est sous le marqueur
+    // Entre deux chutes, le tracé monte de gauche à droite.
+    for (let t = 0; t < 4; t++) {
+      const i1 = x.findIndex((v) => v >= xStim + (t + 0.2) * pxParS);
+      const i2 = x.findIndex((v) => v >= xStim + (t + 0.8) * pxParS);
+      expect(y[i2]!).toBeLessThan(y[i1]! - 0.3 * (A_UV / 2) * (P.pxParMm / P.uvParMmEeg));
+    }
   });
 });
 

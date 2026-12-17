@@ -9,6 +9,8 @@ export const paquetDemo = () => join(process.env.RELEC_DEMO_DIR as string, "paqu
 /** Variantes du paquet démo : code CONS, et version attendue différente. */
 export const paquetConsensus = () => join(process.env.RELEC_DEMO_CONS_DIR as string, "paquet_demo.relec");
 export const paquetAutreVersion = () => join(process.env.RELEC_DEMO_VERSION_DIR as string, "paquet_demo.relec");
+/** Paquet de contrôle du sens du temps : dents de scie sur T3 (outils/generer_paquet_demo.py). */
+export const paquetDentsDeScie = () => join(process.env.RELEC_DEMO_SCIE_DIR as string, "paquet_demo.relec");
 
 /** Collecte les requêtes qui sortent de l'origine du site. */
 export function surveillerReseau(page: Page): string[] {

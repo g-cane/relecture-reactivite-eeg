@@ -12,6 +12,7 @@ import {
 import {
   borner,
   bornesPage,
+  pageContenant,
   debutCentre,
   mmParSeconde,
   palierVoisin,
@@ -320,9 +321,9 @@ export class EcranLecture {
     this.dessiner();
   }
 
-  /** Centre la page sur l'instant `tS` (clic sur la frise). */
+  /** Ouvre la page qui contient l'instant `tS` (clic sur la frise). */
   allerA(tS: number): void {
-    const nouveau = borner(tS - this.#o.reglages.pageS / 2, this.#bornes());
+    const nouveau = pageContenant(tS, this.#o.reglages.pageS, this.#bornes());
     if (nouveau === this.#debutS) return;
     this.#debutS = nouveau;
     this.#o.surEvenement?.({ type: "frise", debutS: nouveau });

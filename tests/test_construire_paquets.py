@@ -18,7 +18,8 @@ from outils import verifier_absence_donnees as vad
 from preparation import construire_paquets as cp
 from preparation import preparer_segments as ps
 from preparation import relec
-from preparation.config import lire_config
+from preparation.config import charger_lecture, lire_config
+from preparation.extraction import SegmentExtrait, ecrire_cache
 from tests.test_preparer_segments import _config, _graine_faisable
 
 NOMS = [cp.nom_paquet(lec, ph) for ph in (1, 2) for lec in ("L1", "L2")]
@@ -136,6 +137,53 @@ def test_signaux_conformes_au_cache(construits):
                 assert np.abs(donnees[k] * e - attendu).max() <= e / 2 + 1e-3
     finally:
         cache.fermer()
+
+
+def test_rampe_dans_l_ordre_du_temps(tmp_path):
+    """Une rampe croissante traverse cache → paquet chiffré → lecture sans être
+    retournée ; l'échantillon i_t0 est le début de la stimulation, 40 s après le
+    début de la fenêtre affichée."""
+    lecture = charger_lecture()
+    fs = 256
+    n, i_t0 = 100 * fs, 47 * fs  # extrait plus long que la fenêtre, onset décalé
+    t = (np.arange(n) - i_t0) / fs
+    voies = ["Fp1", "Fp2", "T3", "C3", "C4", "T4", "O1", "O2"]
+    x = np.zeros((8, n), dtype=np.float32)
+    x[2] = 100 * t  # T3 : rampe de 100 µV/s (plus que le pas de quantification), nulle à t = 0
+    seg = SegmentExtrait(x, voies, float(fs), i_t0, 3.0, n, float(fs))
+    pres = pd.DataFrame({"store_id": ["s1"], "presentation_id": ["p1"], "segment_id": ["g1"]})
+    ecrire_cache(tmp_path / "cache.h5", {"g1": seg}, pres, n)
+    cache = cp.Cache(tmp_path / "cache.h5", 0.1, lecture)
+    try:
+        clair = cache.segment("s1")
+        plan = [
+            {"rang": 1, "bloc": 1, "presentation_id": "p1", "store_id": "s1", "entrainement": False}
+        ]
+        relec.ecrire_paquet(
+            tmp_path / "p.relec",
+            "ABCD-EFGH-JKMN-PQRS",
+            lecteur="L1",
+            phase=1,
+            version_app_attendue="0.0.0",
+            plan=plan,
+            config_lecture=lecture,
+            n_total=cache.n_total,
+            store_ids=["s1"],
+            segment={"s1": clair}.__getitem__,
+        )
+    finally:
+        cache.fermer()
+    meta, donnees = relec.ouvrir_paquet(tmp_path / "p.relec", "ABCD-EFGH-JKMN-PQRS").segment("s1")
+    k = relec.VOIES.index("T3")
+    pas = meta["echelles_uV"][k]
+    rampe = donnees[k] * pas
+    assert np.all(np.diff(rampe) > 0)  # croissante : le temps n'est pas retourné
+    i0 = meta["i_t0"]
+    assert rampe[i0] == pytest.approx(0, abs=pas)  # t = 0 au début de la stimulation
+    debut_affiche = i0 + round(lecture["fenetre_affichee_s"][0] * fs)
+    assert i0 - debut_affiche == 40 * fs  # le marqueur tombe à 40 s de la fenêtre
+    assert rampe[debut_affiche] == pytest.approx(-4000, abs=pas)
+    assert rampe[0] == pytest.approx(-100 * i0 / fs, abs=pas)
 
 
 def test_doublons_identiques_mais_chiffres_differemment(construits):

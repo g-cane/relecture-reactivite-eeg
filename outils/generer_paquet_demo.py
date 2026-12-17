@@ -141,11 +141,28 @@ def simuler(rng: np.random.Generator, s: Scenario, n: int, i_t0: int) -> np.ndar
     return x
 
 
+#: Amplitude (µV) du motif de contrôle du sens du temps (``--dents-de-scie``).
+AMPLITUDE_DENTS_UV = 60.0
+
+
+def dents_de_scie(n: int, i_t0: int) -> np.ndarray:
+    """Motif de contrôle, sur T3 seulement (8 × n, µV) : 0 avant −1 s, plateau de
+    −1 s à 0, puis rampes croissantes d'une seconde qui retombent à 0. La première
+    chute est exactement à t = 0 (échantillon ``i_t0``) ; elle reste visible malgré
+    les filtres d'affichage, contrairement à une rampe lente."""
+    t = (np.arange(n) - i_t0) / FS
+    x = np.zeros((8, n))
+    a = AMPLITUDE_DENTS_UV
+    x[2] = np.where(t < -1, 0.0, np.where(t < 0, a, a * (t - np.floor(t))))
+    return x
+
+
 def generer(
     dossier: Path,
     mot_de_passe: str = MOT_DE_PASSE_DEMO,
     lecteur: str = LECTEUR_DEMO,
     version_attendue: str | None = None,
+    motif_dents_de_scie: bool = False,
 ) -> dict:
     dossier = Path(dossier)
     if dans_le_depot(dossier):
@@ -158,7 +175,7 @@ def generer(
     n_total = i_t0 + apres
     segments: dict[str, relec.SegmentClair] = {}
     for s in SCENARIOS:
-        x = simuler(rng, s, n_total, i_t0)
+        x = dents_de_scie(n_total, i_t0) if motif_dents_de_scie else simuler(rng, s, n_total, i_t0)
         q, echelles = quantifier(x, resolution)
         donnees = np.zeros((relec.N_VOIES, n_total), dtype=np.int16)
         donnees[: q.shape[0]] = q
@@ -168,7 +185,7 @@ def generer(
             store_id=sid,
             donnees=donnees,
             echelles_uV=ech,
-            ecg_present=s.ecg,
+            ecg_present=s.ecg and not motif_dents_de_scie,
             i_t0=i_t0,
             n_utile=n_total,
             fs=FS,
@@ -207,12 +224,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--mot-de-passe", default=MOT_DE_PASSE_DEMO)
     p.add_argument("--lecteur", default=LECTEUR_DEMO)
     p.add_argument("--version-attendue", default=None)
+    p.add_argument(
+        "--dents-de-scie",
+        action="store_true",
+        help="motif de contrôle du sens du temps sur T3, à la place des signaux simulés",
+    )
     args = p.parse_args(argv)
     generer(
         args.dossier,
         relec.normaliser_mot_de_passe(args.mot_de_passe),
         lecteur=args.lecteur,
         version_attendue=args.version_attendue,
+        motif_dents_de_scie=args.dents_de_scie,
     )
     return 0
 
