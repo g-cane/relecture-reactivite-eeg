@@ -13,7 +13,7 @@ Cahier des charges pour Claude Code, **version 4, édition publique, du 13 déce
 ## 0. En bref
 
 - **2 relecteurs** (codes `L1` et `L2`) lisent **les mêmes segments**, chacun de son côté et dans son propre ordre.
-- **Un segment** dure 80 s : 40 s avant une stimulation et 40 s après sa fin. La stimulation est soit vraie, soit fausse (« fantôme » : un instant tiré au hasard dans le même EEG). Le relecteur ignore si elle est vraie et de quel type elle est.
+- **Un segment** affiché dure 80 s : de 40 s avant à 40 s après le début d'une stimulation. La stimulation est soit vraie, soit fausse (« fantôme » : un instant tiré au hasard dans le même EEG). Le relecteur ignore si elle est vraie et de quel type elle est.
 - **Réponse** : réactivité `oui` / `non` / `ininterprétable`. Si `oui`, un ou plusieurs types : accélération du rythme de base, ralentissement, SIRPIDs, autre (texte libre). Une **case artefact** facultative s'y ajoute.
 - **Deux phases**. Phase 1 : tous les appels, qui portent le critère principal. Phase 2 : un claquement de mains (« clap ») et une stimulation nociceptive (« pince ») par patient, en analyse exploratoire. Fantômes et doublons sont mêlés aux vrais segments, dans des proportions fixées par des paramètres (`config_local.yaml`). Après chaque phase, les discordances sont relues ensemble en séance de consensus.
 - **Architecture**
@@ -407,6 +407,7 @@ relecture-reactivite-eeg/
   web/                       # application (TypeScript + Vite), montages.json, filtres_sos.json
   tests/                     # pytest et Playwright ; données synthétiques générées à la volée
   engagements/               # empreintes SHA-256 seulement
+  docs/                      # guide de l'investigateur
   .github/workflows/         # tests, contrôle d'absence de données, build et déploiement Pages
 ```
 
@@ -426,7 +427,7 @@ relecture-reactivite-eeg/
 - **GitHub Actions**
   1. Tests Python et web, sur des données synthétiques générées dans le job.
   2. Build.
-  3. Déploiement Pages dans un dossier versionné `/vX.Y/`. Le paquet démo est généré dans le job à partir du générateur synthétique.
+  3. Déploiement Pages dans un dossier versionné `/vX.Y/`, une copie figée par tag `v*` (`outils/construire_site.py`, workflow `pages.yml`). Le paquet démo est généré dans le job à partir du générateur synthétique.
 
   Les artefacts du job ne contiennent jamais de donnée réelle, puisqu'aucune n'existe côté GitHub.
 - **Visibilité** : le dépôt peut être public, car il ne contient que du code. Si l'organisation le permet, on le garde privé, mais **le site Pages est public de toute façon**. C'est sans conséquence, puisqu'il ne sert que du code.
@@ -473,7 +474,7 @@ relecture-reactivite-eeg/
 3. **J3** : format `.relec` et son test d'interopérabilité.
 4. **J4** : l'application web : écran, cotation, journal, export, import, consensus.
 5. **J5** : `suivi.py`, `discordances.py` et `lever_aveugle.py`.
-6. **J6** : déploiement Pages de `v1.0` avec le paquet démo, `README_relecteur.pdf` (2 pages : accès, chargement du paquet, calibration, raccourcis, consignes, envoi des exports) et `README_technique.md` (procédure de Grégoire, pas à pas).
+6. **J6** : déploiement Pages d'une version d'essai `v1.0-rc1`, testée par les relecteurs, puis de `v1.0`, avec le paquet démo, le guide du relecteur (`web/public/guide_relecteur.html`, publié aussi en PDF de 2 pages, `guide_relecteur.pdf` : accès, chargement du paquet, calibration, lecture, raccourcis, pauses, envoi des exports, problèmes) et le guide de l'investigateur (`docs/guide_investigateur.md` : procédure de Grégoire, pas à pas).
 
 Claude Code s'arrête à la fin de chaque jalon pour faire valider.
 

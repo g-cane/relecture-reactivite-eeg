@@ -2,6 +2,7 @@
 // stocké ; sauvegarde à importer, facultative (§ 6.7).
 import { el } from "../dom";
 import { ErreurPaquet, ouvrirPaquet, type Paquet } from "../relec/paquet";
+import { COMMIT_APP, VERSION_APP } from "../version";
 
 /** Erreur dont le message s'affiche tel quel sur l'écran d'ouverture. */
 export class ErreurOuverture extends Error {}
@@ -58,6 +59,13 @@ export function ecranOuverture(
     ouvrir,
     message,
     surDemo ? demo : null,
+    el(
+      "p",
+      { class: "aide" },
+      el("a", { href: "./guide_relecteur.html", target: "_blank", rel: "noopener noreferrer" }, "Guide du relecteur"),
+      " (2 pages, imprimable).",
+    ),
+    el("p", { class: "aide version-app" }, `Version ${VERSION_APP} (${COMMIT_APP.slice(0, 7)})`),
   );
   formulaire.addEventListener("submit", async (e) => {
     e.preventDefault();

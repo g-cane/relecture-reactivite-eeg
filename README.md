@@ -21,7 +21,8 @@ suivi/                                chaine.py, suivi.py, discordances.py, leve
 web/                                  application (TypeScript + Vite)
 tests/                                pytest ; données synthétiques générées à la volée
 engagements/                          empreintes SHA-256 seulement
-.github/workflows/                    garde-fous (+ gitleaks) et tests
+docs/                                 guide de l'investigateur
+.github/workflows/                    garde-fous (+ gitleaks), tests, publication Pages
 ```
 
 ## Installation pour le développement
@@ -213,3 +214,26 @@ prolongeant le précédent.
    `journal_levee_phase1.txt`
    dans le dossier secret. `--partiel` accepte des lectures incomplètes ;
    c'est consigné dans le journal de levée.
+
+## Guides et publication (jalon J6)
+
+- **Guide de l'investigateur** : [`docs/guide_investigateur.md`](docs/guide_investigateur.md),
+  la procédure complète, de l'installation à la levée d'aveugle.
+- **Guide du relecteur** : `web/public/guide_relecteur.html`, publié avec le site et
+  lié depuis l'écran d'ouverture. Sa version PDF (2 pages A4) est produite après le
+  build ; le script échoue si le guide ne tient pas sur exactement 2 pages :
+
+  ```bash
+  cd web && npm run build && npm run guide
+  ```
+
+- **Site** : GitHub Pages publie une copie figée de l'application par tag `v*`, à
+  l'adresse `https://g-cane.github.io/relecture-reactivite-eeg/<tag>/`. Le workflow
+  `pages.yml` (sur un tag poussé, ou à la main) lance `outils/construire_site.py`,
+  qui construit chaque tag dans un `git worktree` temporaire et vérifie que la
+  version de `web/package.json` correspond au tag (`v1.0-rc1` → `1.0.0-rc1`). Pour
+  le reproduire en local, hors du dépôt :
+
+  ```bash
+  .venv/bin/python outils/construire_site.py --sortie /chemin/hors/depot/site
+  ```

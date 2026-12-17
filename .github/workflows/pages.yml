@@ -1,0 +1,59 @@
+# Publication GitHub Pages : une copie figée de l'application par tag v*
+# (https://<compte>.github.io/relecture-reactivite-eeg/<tag>/). Le site ne contient
+# que le build : code, guide du relecteur et paquet de démonstration synthétique.
+name: Pages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  construire:
+    name: Construction du site
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tous les tags v*
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Installer les dépendances Python (paquet de démonstration)
+        run: pip install -r requirements.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Dépendances système de Chromium (guide en PDF)
+        working-directory: web
+        run: npx --yes playwright@$(node -p "require('./package.json').devDependencies['@playwright/test']") install-deps chromium
+      - name: Construire toutes les versions
+        run: python outils/construire_site.py --sortie _site --installer-navigateur
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deployer:
+    name: Déploiement
+    needs: construire
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
