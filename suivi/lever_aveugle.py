@@ -73,6 +73,7 @@ CHAMPS_RELEVE = (
     "n_pages_vues",
     "vu_avant_s",
     "vu_apres_s",
+    "mm_par_s_final",
     "rouverte",
 )
 # Relevé long : champs de chaque réponse, puis les colonnes de la clé.
@@ -92,6 +93,7 @@ CHAMPS_RELEVE_LONG = (
     "n_pages_vues",
     "vu_avant_s",
     "vu_apres_s",
+    "mm_par_s_final",
     "rouverte",
 )
 # Colonnes de la clé propres à une présentation (et non au segment) : pour une

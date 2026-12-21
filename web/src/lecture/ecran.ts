@@ -15,9 +15,9 @@ import {
   pageContenant,
   debutCentre,
   mmParSeconde,
+  pageSuivante,
   palierVoisin,
   type Bornes,
-  type DureePage,
 } from "./geometrie";
 import type { ConfigLecture, Reglages } from "./reglages";
 import type { PreparateurSignal } from "./signal";
@@ -59,6 +59,8 @@ export interface OptionsEcran {
   surReprendre?: () => void;
   /** Boutons ajoutés à droite de l'en-tête (export à la demande). */
   actionsEntete?: HTMLElement[];
+  /** Base de temps du tracé (mm/s), à chaque mise à jour des textes de la barre d'outils. */
+  surBaseDeTemps?: (mmParS: number) => void;
   /** Reprise après un verrouillage : même page, mêmes pages déjà vues. */
   reprise?: { debutS: number; pagesVues: readonly string[] };
 }
@@ -83,7 +85,7 @@ export class EcranLecture {
   readonly #canvas: HTMLCanvasElement;
   readonly #zone: HTMLElement;
   readonly #baseTemps: HTMLElement;
-  readonly #resume: HTMLElement;
+  readonly #boutonFiltres: HTMLButtonElement;
   readonly #boutonPage: HTMLButtonElement;
   readonly #selSens: HTMLSelectElement;
   readonly #selEcg: HTMLSelectElement | null;
@@ -116,7 +118,7 @@ export class EcranLecture {
       ...(o.actionsEntete ?? []),
     );
 
-    this.#boutonPage = el("button", { type: "button", class: "bouton-page", title: "Touche P" });
+    this.#boutonPage = el("button", { type: "button", class: "bouton-page", title: "Touche P : 10, 20, 30 s" });
     this.#boutonPage.addEventListener("click", () => this.basculerPage());
 
     this.#selSens = el("select", { "aria-label": "Sensibilité EEG" }, ...options(paliers, r.uvParMmEeg, " µV/mm"));
@@ -144,14 +146,17 @@ export class EcranLecture {
       this.dessiner();
     });
 
-    this.#resume = el("span", { class: "resume-filtres" });
     this.#menuFiltres = this.#construireMenuFiltres();
-    const boutonFiltres = el("button", { type: "button", "aria-expanded": "false" }, "Filtres");
-    boutonFiltres.addEventListener("click", () => {
-      const ouvert = this.#menuFiltres.hidden;
-      this.#menuFiltres.hidden = !ouvert;
-      boutonFiltres.setAttribute("aria-expanded", String(ouvert));
-      boutonFiltres.blur();
+    this.#boutonFiltres = el("button", {
+      type: "button",
+      class: "bouton-filtres",
+      title: "Touche F",
+      "aria-expanded": "false",
+      "aria-haspopup": "true",
+    });
+    this.#boutonFiltres.addEventListener("click", () => {
+      this.basculerFiltres();
+      this.#boutonFiltres.blur();
     });
 
     const prec = el("button", { type: "button", title: "Touche ←" }, "◀ Page précédente");
@@ -174,8 +179,8 @@ export class EcranLecture {
         moins,
         plus,
       ),
+      el("div", { class: "groupe filtres" }, this.#boutonFiltres, this.#menuFiltres),
       this.#selEcg ? el("div", { class: "groupe" }, el("label", {}, "ECG : ", this.#selEcg)) : null,
-      el("div", { class: "groupe filtres" }, boutonFiltres, this.#resume, this.#menuFiltres),
       el("div", { class: "groupe" }, this.#baseTemps),
     );
 
@@ -273,15 +278,33 @@ export class EcranLecture {
 
   #majTextes(): void {
     const r = this.#o.reglages;
-    this.#boutonPage.textContent = r.pageS === 10 ? "10 s ⇄ 30 s" : "30 s ⇄ 10 s";
-    this.#boutonPage.setAttribute("aria-label", `Page de ${r.pageS} s ; basculer`);
+    this.#boutonPage.textContent = `${r.pageS} s`;
+    this.#boutonPage.setAttribute("aria-label", `Page de ${r.pageS} s ; changer`);
     this.#selSens.value = String(r.uvParMmEeg);
-    this.#resume.textContent = decrireFiltres(r.filtres);
-    const largeur = this.#zone.clientWidth;
-    if (largeur > 0) {
-      const mm = mmParSeconde(largeur - MARGES.gauche - MARGES.droite, this.#o.pxParMm, r.pageS);
-      this.#baseTemps.textContent = `Base de temps : ${nombreFr(mm, 1)} mm/s`;
+    this.#boutonFiltres.textContent = `Filtres : ${decrireFiltres(r.filtres)} ▾`;
+    const d = this.#o.config.filtres;
+    const modifies =
+      r.filtres.passeHautHz !== d.passe_haut_Hz ||
+      r.filtres.passeBasHz !== d.passe_bas_Hz ||
+      r.filtres.coupeBande !== Boolean(d.coupe_bande_Hz);
+    this.#boutonFiltres.classList.toggle("modifie", modifies);
+    this.#boutonFiltres.setAttribute(
+      "aria-label",
+      `Filtres : ${decrireFiltres(r.filtres)}${modifies ? ", différents des réglages par défaut" : ""} ; ouvrir le menu`,
+    );
+    const t = this.mesureTrace;
+    if (t) {
+      this.#baseTemps.textContent = `Base de temps : ${nombreFr(t.mmParS, 1)} mm/s`;
+      this.#o.surBaseDeTemps?.(t.mmParS);
     }
+  }
+
+  /** Largeur du tracé (px CSS) et base de temps (mm/s), ou null hors de l'écran. */
+  get mesureTrace(): { largeurPx: number; mmParS: number } | null {
+    const largeur = this.#zone.clientWidth;
+    if (largeur <= 0) return null;
+    const largeurPx = Math.max(0, largeur - MARGES.gauche - MARGES.droite);
+    return { largeurPx, mmParS: mmParSeconde(largeurPx, this.#o.pxParMm, this.#o.reglages.pageS) };
   }
 
   #changerSens(v: number): void {
@@ -299,10 +322,21 @@ export class EcranLecture {
     if (v !== r.uvParMmEeg) this.#changerSens(v);
   }
 
+  /** Ouvre ou ferme le menu des filtres (bouton « Filtres » ou touche F). */
+  basculerFiltres(): void {
+    const ouvrir = this.#menuFiltres.hidden;
+    this.#menuFiltres.hidden = !ouvrir;
+    this.#boutonFiltres.setAttribute("aria-expanded", String(ouvrir));
+  }
+
+  get filtresOuverts(): boolean {
+    return !this.#menuFiltres.hidden;
+  }
+
   basculerPage(): void {
     const r = this.#o.reglages;
     const centre = this.#debutS + r.pageS / 2;
-    r.pageS = (r.pageS === 10 ? 30 : 10) as DureePage;
+    r.pageS = pageSuivante(r.pageS);
     this.#debutS = borner(centre - r.pageS / 2, this.#bornes());
     this.#boutonPage.blur();
     this.#o.surEvenement?.({ type: "longueur_page", pageS: r.pageS, debutS: this.#debutS });
@@ -358,6 +392,10 @@ export class EcranLecture {
       case "p":
       case "P":
         this.basculerPage();
+        return true;
+      case "f":
+      case "F":
+        this.basculerFiltres();
         return true;
       default:
         return false;

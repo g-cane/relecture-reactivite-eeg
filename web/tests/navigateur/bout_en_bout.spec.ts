@@ -123,7 +123,7 @@ test("parcours complet : démo, deux blocs, verrouillage, reprise, import ; expo
 
   // 3. Bloc 1, segment 1 : ininterprétable avec artefact.
   await expect(position(page)).toHaveText("Phase 1 — bloc 1/2 — segment 1/3");
-  // Page de 30 s (centrée), page suivante (bornée à +10 s), retour à 10 s (même centre).
+  // Page de 20 s par défaut ; P : 30 s (même centre), page suivante (bornée à +10 s), P : 10 s (même centre).
   await page.keyboard.press("p");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("p");
@@ -232,11 +232,21 @@ test("parcours complet : démo, deux blocs, verrouillage, reprise, import ; expo
   // Début de page des affichages et des changements de longueur (depuis 1.0.0-rc3).
   const details = (rang: number, type: string) =>
     final.journal.filter((e) => e.type === type && rangDe(e) === rang).map((e) => e.details);
-  expect(details(3, "affichage")).toEqual([expect.objectContaining({ debut_ms: -5000, page_s: 10 })]);
+  expect(details(3, "affichage")).toEqual([expect.objectContaining({ debut_ms: -10000, page_s: 20 })]);
   expect(details(3, "longueur_page")).toEqual([
-    { rang: 3, page_s: 30, debut_ms: -15000 },
-    { rang: 3, page_s: 10, debut_ms: 20000 },
+    expect.objectContaining({ rang: 3, page_s: 30, debut_ms: -15000 }),
+    expect.objectContaining({ rang: 3, page_s: 10, debut_ms: 20000 }),
   ]);
+  // Largeur du tracé (px) et base de temps (millièmes de mm/s) : la base de temps est
+  // inversement proportionnelle à la longueur de page, à largeur égale.
+  const [l30, l10] = details(3, "longueur_page") as { largeur_trace_px: number; mm_par_s_milliemes: number }[];
+  const a3 = details(3, "affichage")[0] as { largeur_trace_px: number; mm_par_s_milliemes: number };
+  expect(a3.largeur_trace_px).toBeGreaterThan(500);
+  expect(l30?.largeur_trace_px).toBe(a3.largeur_trace_px);
+  expect((l10?.mm_par_s_milliemes ?? 0) / a3.mm_par_s_milliemes).toBeCloseTo(2, 2);
+  expect((a3.mm_par_s_milliemes / (l30?.mm_par_s_milliemes ?? 1))).toBeCloseTo(1.5, 2);
+  const r3 = final.reponses.find((r) => r.rang === 3) as Record<string, unknown>;
+  expect(r3.mm_par_s_final_milliemes).toBe(l10?.mm_par_s_milliemes);
   expect(details(3, "navigation").map((d) => d.debut_ms)).toEqual([10000]);
   expect(details(4, "affichage")).toEqual([expect.objectContaining({ debut_ms: -5000, page_s: 10 })]);
   // Rang 7, affiché dans deux sessions : temps actif cumulé, deux sessions.
@@ -255,7 +265,7 @@ test("parcours complet : démo, deux blocs, verrouillage, reprise, import ; expo
   // des règles de navigation (anciens journaux).
   const finalChemin = exports[3]?.chemin as string;
   const vu = executerPython("suivi/portion.py", finalChemin);
-  const regles = executerPython("suivi/portion.py", finalChemin, "--regles");
+  const regles = executerPython("suivi/portion.py", finalChemin, "--regles", "--page-defaut", "20");
   expect(vu.stderr + regles.stderr).toBe("");
   expect(vu.stdout).toContain("rang 3 : 15 s avant, 40 s après");
   expect(vu.stdout).toContain("rang 4 : 5 s avant, 25 s après");

@@ -6,7 +6,7 @@ fenetre_affichee_s: [-40, 40]      # relative au début de la stimulation ; juge
 marge_filtre_s: 5
 fs_cible_Hz: 256
 quantification: {type: int16, resolution_max_uV: 0.1}
-page_s: {defaut: 10, alternatives: [30]}
+page_s: {defaut: 20, alternatives: [10, 30]}
 sensibilite_uV_par_mm: {defaut: 10, affichee: true, paliers: [3, 5, 7, 10, 15, 20, 30, 50, 70, 100], ecg_defaut: 100}
 filtres: {passe_haut_Hz: 0.5, passe_bas_Hz: 70, coupe_bande_Hz: 50, ordre: 2, phase_nulle: true}
 montages_meme_page: [longitudinal_8, transverse_5, ecg]   # de haut en bas

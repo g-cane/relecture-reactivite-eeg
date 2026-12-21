@@ -60,6 +60,7 @@ function reponse(rang: number, bloc: number, autre = ""): ReponseEnregistree {
     n_sessions: 1,
     n_pages_vues: 3,
     longueur_page_finale: 10,
+    mm_par_s_final_milliemes: 30000,
     sensibilite_finale: 7,
     filtres_finaux: { passe_haut_mHz: 500, passe_bas_mHz: 70_000, coupe_bande: true },
     rouverte: false,

@@ -7,7 +7,8 @@ import "./style.css";
 
 const racine = document.getElementById("app") as HTMLElement;
 const application = new Application(racine);
-surveillerLargeur((largeur, etroite) => application.largeurFenetre(largeur, etroite));
+const largeur = surveillerLargeur((l, etroite) => application.largeurFenetre(l, etroite));
+application.surBaseDeTemps = (mmParS) => largeur.baseDeTemps(mmParS);
 surveillerZoom((dpr) => {
   application.zoomModifie(dpr);
   racine.prepend(

@@ -37,6 +37,12 @@ export const CONSIGNES: readonly Consigne[] = [
       "longitudinal et transverse sont sur la même page.",
   },
   {
+    titre: "Réglages.",
+    texte:
+      "Vous pouvez changer la sensibilité, la longueur de page et les filtres ; ces réglages " +
+      "restent en place d'un segment à l'autre.",
+  },
+  {
     titre: "Réponses",
     texte:
       ": oui, non ou ininterprétable (tracé trop artefacté ou de qualité insuffisante pour " +

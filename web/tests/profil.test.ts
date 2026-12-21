@@ -90,6 +90,6 @@ describe("consignes", () => {
   it("empreinte figée : toute modification du texte validé doit être délibérée", () => {
     const attendue = createHash("sha256").update(texteConsignes(), "utf8").digest("hex");
     expect(EMPREINTE_CONSIGNES).toBe(attendue);
-    expect(EMPREINTE_CONSIGNES).toBe("e35863d39ff2572b41c9209cbacaa9331577c64d7264c62765f41f717c6fccfd");
+    expect(EMPREINTE_CONSIGNES).toBe("bcae0cdef6764cb7d24ad624ae7d9884fb60009508ff8d2567f2ac594aef83c4");
   });
 });

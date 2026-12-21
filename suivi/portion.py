@@ -12,18 +12,21 @@ Chaque page affichée se lit dans le journal :
 - ``longueur_page`` : ``page_s`` et, depuis la version 1.0.0-rc3, ``debut_ms``.
 
 Pour les entrées plus anciennes, sans ``debut_ms``, la page est déduite des règles de
-navigation de l'application (``web/src/lecture/geometrie.ts`` et ``ecran.ts``) : à
-l'ouverture d'une session, page par défaut ; la longueur de page suit le lecteur d'un
-segment à l'autre dans la session ; un segment s'ouvre sur la page centrée sur t = 0 ;
-un changement de longueur garde le centre de la page ; le début de page est borné pour
-que la page reste dans la fenêtre ; un verrouillage garde la page.
+navigation de ces versions (``web/src/lecture/geometrie.ts`` et ``ecran.ts``) : à
+l'ouverture d'une session, page de 10 s (``PAGE_DEFAUT_ANCIENS_S``, la page par défaut
+d'alors ; depuis la version 1.0.0-rc3, chaque ``affichage`` porte sa page) ; la
+longueur de page suit le lecteur d'un segment à l'autre dans la session ; un segment
+s'ouvre sur la page centrée sur t = 0 ; un changement de longueur garde le centre de la
+page ; le début de page est borné pour que la page reste dans la fenêtre ; un
+verrouillage garde la page.
 
 Aucune lecture de la clé.
 
 Usage, depuis la racine du dépôt (contrôle d'un export) :
-    python suivi/portion.py <export.json> [--regles]
+    python suivi/portion.py <export.json> [--regles [--page-defaut S]]
 (``--regles`` : ignore ``debut_ms`` et ``page_s`` d'``affichage`` et de
-``longueur_page``, et applique les règles de navigation, comme pour un ancien journal)
+``longueur_page``, et applique les règles de navigation, comme pour un ancien journal ;
+``--page-defaut`` : page à l'ouverture d'une session, en s, 10 par défaut)
 """
 
 from __future__ import annotations
@@ -41,10 +44,15 @@ if __package__ in (None, ""):
 from preparation.config import charger_lecture
 from suivi.chaine import lire
 
+#: Page par défaut (s) des versions dont les journaux n'ont pas ``page_s`` dans
+#: ``affichage`` (avant 1.0.0-rc3) : seule utilisée par les règles de navigation.
+PAGE_DEFAUT_ANCIENS_S = 10.0
+
 
 @dataclass(frozen=True)
 class Fenetre:
-    """Fenêtre affichée (s, relative au marqueur) et page par défaut (s)."""
+    """Fenêtre affichée (s, relative au marqueur) et page par défaut (s) d'une session
+    dont l'``affichage`` ne porte pas ``page_s``."""
 
     debut_s: float
     fin_s: float
@@ -54,7 +62,7 @@ class Fenetre:
     def depuis_config(cls, lecture: Mapping[str, Any] | None = None) -> Fenetre:
         lecture = lecture if lecture is not None else charger_lecture()
         debut, fin = lecture["fenetre_affichee_s"]
-        return cls(float(debut), float(fin), float(lecture["page_s"]["defaut"]))
+        return cls(float(debut), float(fin), PAGE_DEFAUT_ANCIENS_S)
 
     def borner(self, debut_s: float, page_s: float) -> float:
         """Début de page borné : la page entière reste dans la fenêtre."""
@@ -150,12 +158,20 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Portion de la fenêtre affichée, par rang.")
     p.add_argument("export", type=Path)
     p.add_argument("--regles", action="store_true", help="règles de navigation seulement")
+    p.add_argument(
+        "--page-defaut",
+        type=float,
+        default=PAGE_DEFAUT_ANCIENS_S,
+        help="page à l'ouverture d'une session (s), pour --regles",
+    )
     args = p.parse_args(argv)
     contenu = lire(args.export)
     journal = contenu if isinstance(contenu, list) else contenu.get("journal") or []
     if args.regles:
         journal = sans_debut_de_page(journal)
-    for rang, v in portions(journal).items():
+    base = Fenetre.depuis_config()
+    fenetre = Fenetre(base.debut_s, base.fin_s, args.page_defaut)
+    for rang, v in portions(journal, fenetre).items():
         print(f"rang {rang} : {v['vu_avant_s']:g} s avant, {v['vu_apres_s']:g} s après")
     return 0
 

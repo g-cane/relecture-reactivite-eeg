@@ -1,18 +1,31 @@
-// Avertissement non bloquant si la fenêtre fait moins de 1280 px de large (§ 10).
-import { el } from "../dom";
+// Avertissement non bloquant si la fenêtre fait moins de 1600 px de large (§ 6.3) :
+// le tracé y est étroit, et la base de temps (mm/s) faible. Le bandeau rappelle la
+// base de temps en cours quand un tracé est affiché.
+import { el, nombreFr } from "../dom";
 
-export const LARGEUR_MIN_PX = 1280;
+export const LARGEUR_MIN_PX = 1600;
+
+export interface SurveillanceLargeur {
+  /** Base de temps du tracé affiché (mm/s), ou null s'il n'y en a pas. */
+  baseDeTemps(mmParS: number | null): void;
+  arreter(): void;
+}
+
+export function texteBaseDeTemps(mmParS: number): string {
+  return ` Base de temps actuelle : ${nombreFr(mmParS, 1)} mm/s.`;
+}
 
 /**
  * Affiche ou masque le bandeau selon la largeur de la fenêtre ; `rappel` est appelé
- * à chaque passage sous le seuil ou au-dessus (pour le journal). Renvoie l'arrêt.
+ * à chaque passage sous le seuil ou au-dessus (pour le journal).
  */
-export function surveillerLargeur(rappel?: (largeur: number, etroite: boolean) => void): () => void {
+export function surveillerLargeur(rappel?: (largeur: number, etroite: boolean) => void): SurveillanceLargeur {
+  const base = el("span", { class: "base-temps-bandeau" });
   const bandeau = el(
     "div",
-    { class: "bandeau-avertissement", role: "status", hidden: true },
-    `La fenêtre fait moins de ${LARGEUR_MIN_PX} px de large : agrandissez-la ` +
-      "(ou passez en plein écran) pour une lecture confortable.",
+    { class: "bandeau-avertissement bandeau-largeur", role: "status", hidden: true },
+    "Fenêtre étroite : agrandissez-la ou passez en plein écran (F11).",
+    base,
   );
   document.body.prepend(bandeau);
   let etat: boolean | null = null;
@@ -26,8 +39,14 @@ export function surveillerLargeur(rappel?: (largeur: number, etroite: boolean) =
   };
   verifier();
   window.addEventListener("resize", verifier);
-  return () => {
-    window.removeEventListener("resize", verifier);
-    bandeau.remove();
+  return {
+    baseDeTemps(mmParS) {
+      const texte = mmParS === null || !Number.isFinite(mmParS) ? "" : texteBaseDeTemps(mmParS);
+      if (base.textContent !== texte) base.textContent = texte;
+    },
+    arreter() {
+      window.removeEventListener("resize", verifier);
+      bandeau.remove();
+    },
   };
 }
