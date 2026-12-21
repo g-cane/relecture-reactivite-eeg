@@ -343,3 +343,20 @@ def test_fenetre_plus_courte_acceptee(prep, tmp_path):
     p = relec.ouvrir_paquet(d["secret"] / "paquets" / nom, mdp[nom])
     for _, meta, _ in p.segments():
         assert (meta["i_t0"], meta["n_utile"], meta["n_total"]) == (35 * 256, 70 * 256, 70 * 256)
+
+
+def test_sel_sans_motif_interdit(monkeypatch):
+    """Un sel dont la forme base64 (en clair dans l'en-tête) contient un motif interdit est
+    tiré à nouveau."""
+    import base64
+
+    from preparation import relec
+
+    debut = "P" + "T" + "5a"  # motif « code PT » au début de la forme base64
+    mauvais = base64.b64decode(debut + "A" * 18 + "==")
+    bon = base64.b64decode("ab5a" + "A" * 18 + "==")
+    assert cp.motifs_interdits(base64.b64encode(mauvais).decode()) == ["code PT"]
+    tirages = iter([mauvais, mauvais, bon])
+    monkeypatch.setattr(relec.secrets, "token_bytes", lambda n: next(tirages))
+    assert relec.nouveau_sel() == bon
+    assert cp.MOTIFS_INTERDITS is relec.MOTIFS_INTERDITS

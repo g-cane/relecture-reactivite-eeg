@@ -183,6 +183,33 @@ def _dechiffrer(aes: AESGCM, bloc: bytes, aad: bytes) -> bytes:
     return aes.decrypt(bloc[:OCTETS_IV], bloc[OCTETS_IV:], aad)
 
 
+# § 4.9 : rien de tel ne doit apparaître dans l'en-tête ni dans le contenu déchiffré.
+MOTIFS_INTERDITS = (
+    ("code RC", re.compile(r"(?<![A-Za-z])RC\d{3}")),
+    ("code PT", re.compile(r"(?<![A-Za-z])PT\d+")),
+    ("code NEU", re.compile(r"(?<![A-Za-z])NEU\d+")),
+    (
+        "date",
+        re.compile(r"\b(?:19|20)\d\d[-/.]\d\d[-/.]\d\d\b|\b\d\d[-/.]\d\d[-/.](?:19|20)\d\d\b"),
+    ),
+    ("heure", re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")),
+    ("nom de fichier EDF", re.compile(r"\.edf\b", re.IGNORECASE)),
+)
+
+
+def motifs_interdits(texte: str) -> list[str]:
+    return [nom for nom, m in MOTIFS_INTERDITS if m.search(texte)]
+
+
+def nouveau_sel() -> bytes:
+    """Sel tiré au hasard ; tiré à nouveau tant que sa forme base64, écrite en clair dans
+    l'en-tête, contient un motif interdit (§ 4.9)."""
+    while True:
+        sel = secrets.token_bytes(OCTETS_SEL)
+        if not motifs_interdits(base64.b64encode(sel).decode("ascii")):
+            return sel
+
+
 def nouvel_identifiant() -> str:
     return "".join(secrets.choice(ALPHABET_ID) for _ in range(LONGUEUR_ID))
 
@@ -229,7 +256,7 @@ def ecrire_paquet(
         ordre[i], ordre[j] = ordre[j], ordre[i]
     numero = {sid: k + 1 for k, sid in enumerate(ordre)}
 
-    sel = secrets.token_bytes(OCTETS_SEL)
+    sel = nouveau_sel()
     entete = {
         "version_format": VERSION_FORMAT,
         "kdf": KDF,

@@ -46,24 +46,12 @@ from preparation.preparer_segments import (
     _erreur_inattendue,
     sha256_fichier,
 )
+from preparation.relec import MOTIFS_INTERDITS, motifs_interdits  # noqa: F401 (§ 4.9, réexportés)
 
 LECTEURS = ("L1", "L2")
 PHASES = (1, 2)
 NOM_MOTS_DE_PASSE = "mots_de_passe.txt"
 NOM_JOURNAL = "journal_paquets.txt"
-
-# § 4.9 : rien de tel ne doit apparaître dans l'en-tête ni dans le contenu déchiffré.
-MOTIFS_INTERDITS = (
-    ("code RC", re.compile(r"(?<![A-Za-z])RC\d{3}")),
-    ("code PT", re.compile(r"(?<![A-Za-z])PT\d+")),
-    ("code NEU", re.compile(r"(?<![A-Za-z])NEU\d+")),
-    (
-        "date",
-        re.compile(r"\b(?:19|20)\d\d[-/.]\d\d[-/.]\d\d\b|\b\d\d[-/.]\d\d[-/.](?:19|20)\d\d\b"),
-    ),
-    ("heure", re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")),
-    ("nom de fichier EDF", re.compile(r"\.edf\b", re.IGNORECASE)),
-)
 
 
 class ErreurPaquets(ValueError):
@@ -260,10 +248,6 @@ def lire_plan(chemin: Path) -> list[dict]:
 
 # --------------------------------------------------------------------------
 # Contrôles (§ 4.9) par déchiffrement d'essai
-
-
-def motifs_interdits(texte: str) -> list[str]:
-    return [nom for nom, m in MOTIFS_INTERDITS if m.search(texte)]
 
 
 def controler_paquet(
