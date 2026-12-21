@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { Index } from "../src/relec/paquet";
 import { ChronoActif } from "../src/session/chrono";
-import { type ReponseEnregistree, Session } from "../src/session/session";
+import type { Entree } from "../src/journal/chaine";
+import { affichagesEnCours, type ReponseEnregistree, Session } from "../src/session/session";
 
 function index(): Index {
   const blocs = [0, 0, 1, 1, 1, 2, 2];
@@ -102,5 +103,53 @@ describe("temps actif", () => {
     c.demarrer();
     t = 101_000;
     expect(c.dureeS()).toBeCloseTo(5, 9);
+  });
+});
+
+describe("temps actif cumulé sur plusieurs sessions", () => {
+  it("ajoute le temps des sessions précédentes, avec la même règle d'inactivité", () => {
+    let t = 0;
+    const c = new ChronoActif(180, () => t);
+    c.ajouter(42_000);
+    c.ajouter(-5); // ignoré
+    c.demarrer();
+    t = 10_000;
+    c.activite();
+    t = 10_000 + 200_000; // plus de 3 min : exclu
+    c.activite();
+    expect(c.dureeS()).toBeCloseTo(52, 9);
+  });
+
+  function e(n: number, session: string, type: string, details: Record<string, unknown>): Entree {
+    return { n, session, horodatage_ms: n, t_mono_ms: n, type, details, empreinte_precedente: "", empreinte: "" } as Entree;
+  }
+
+  it("retrouve les affichages de la lecture en cours, sur toutes les sessions", () => {
+    const j = [
+      e(0, "a", "affichage", { rang: 1 }),
+      e(1, "a", "validation", { reponse: { rang: 1 } }),
+      e(2, "a", "affichage", { rang: 2 }),
+      e(3, "b", "ouverture", {}),
+      e(4, "b", "affichage", { rang: 2 }),
+      e(5, "c", "affichage", { rang: 2 }),
+    ];
+    expect(affichagesEnCours(j, 2).map((x) => [x.n, x.session])).toEqual([
+      [2, "a"],
+      [4, "b"],
+      [5, "c"],
+    ]);
+    expect(affichagesEnCours(j, 1)).toEqual([]); // validée : une nouvelle lecture commencerait
+    expect(affichagesEnCours(j, 3)).toEqual([]);
+  });
+
+  it("repart de la réouverture", () => {
+    const j = [
+      e(0, "a", "affichage", { rang: 1 }),
+      e(1, "a", "validation", { reponse: { rang: 1 } }),
+      e(2, "a", "reouverture", { rang: 1 }),
+      e(3, "a", "affichage", { rang: 1 }),
+      e(4, "b", "affichage", { rang: 1 }),
+    ];
+    expect(affichagesEnCours(j, 1).map((x) => x.n)).toEqual([3, 4]);
   });
 });

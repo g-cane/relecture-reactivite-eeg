@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from suivi.chaine import lire, rejouer, verifier_export, verifier_suite
+from suivi.portion import portions
 
 
 class ErreurExports(ValueError):
@@ -59,8 +60,12 @@ class Lecture:
 
     @property
     def reponses(self) -> list[dict[str, Any]]:
-        """Réponses en vigueur (rejeu du journal du dernier export), par rang."""
-        return list(rejouer(self.journal).values())
+        """Réponses en vigueur (rejeu du journal du dernier export), par rang, avec la
+        portion de la fenêtre réellement affichée (``vu_avant_s``, ``vu_apres_s``)."""
+        journal = self.journal
+        vu = portions(journal)
+        rien = {"vu_avant_s": 0.0, "vu_apres_s": 0.0}
+        return [{**r, **vu.get(int(r["rang"]), rien)} for r in rejouer(journal).values()]
 
     @property
     def complet(self) -> bool:

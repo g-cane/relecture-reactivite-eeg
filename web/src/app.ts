@@ -27,7 +27,7 @@ import { type Profil, profilValable } from "./profil/profil";
 import { ErreurPaquet, type LignePlan, type Paquet } from "./relec/paquet";
 import { type Calibration, calibrationValable } from "./signal/calibration";
 import { ChronoActif } from "./session/chrono";
-import { filtresEnregistres, type ReponseEnregistree, Session } from "./session/session";
+import { affichagesEnCours, filtresEnregistres, type ReponseEnregistree, Session } from "./session/session";
 import {
   demanderPersistance,
   type MetaLecteur,
@@ -115,6 +115,12 @@ function detailsCalibration(c: Calibration): Record<string, unknown> {
 }
 
 /** Ce qu'il faut pour reprendre une présentation après un verrouillage. */
+/** Temps actif sauvegardé d'une présentation en cours (clé : n de son premier affichage). */
+interface ChronoSauve {
+  cle: number;
+  duree_ms: number;
+}
+
 interface Reprise {
   debutS: number;
   pagesVues: string[];
@@ -152,6 +158,12 @@ export class Application {
   #verrouille = false;
   #reprise: Reprise | null = null;
   #ecranAvantVerrou: Node[] = [];
+  /** Dernier état connu du stockage persistant dans cette session (null : pas encore demandé). */
+  #persistant: boolean | null = null;
+  #bandeauStockage: HTMLElement | null = null;
+  /** Présentation en cours : clé de son temps actif sauvegardé, et nombre de sessions. */
+  #cleChrono: number | null = null;
+  #nSessions = 1;
 
   constructor(racine: HTMLElement) {
     this.#racine = racine;
@@ -166,7 +178,14 @@ export class Application {
         { passive: true },
       );
     }
-    setInterval(() => this.#verifierInactivite(), VERIFICATION_INACTIVITE_MS);
+    setInterval(() => {
+      this.#verifierInactivite();
+      this.#sauverChrono();
+    }, VERIFICATION_INACTIVITE_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") this.#sauverChrono();
+    });
+    window.addEventListener("pagehide", () => this.#sauverChrono());
   }
 
   demarrer(): void {
@@ -204,6 +223,45 @@ export class Application {
 
   #consigner(type: TypeEntree, details: Record<string, unknown>): void {
     void this.#journal?.consigner(type, details).catch(() => {});
+  }
+
+  /**
+   * Demande un stockage persistant. L'état est journalisé à la première réponse de la
+   * session, puis seulement s'il change ; tant qu'il est refusé, un bandeau non bloquant
+   * le signale. Redemandé à chaque fin de bloc.
+   */
+  #demanderPersistance(): void {
+    void demanderPersistance().then((persistant) => {
+      if (persistant !== this.#persistant) this.#consigner("stockage", { persistant });
+      this.#persistant = persistant;
+      if (!persistant && !this.#bandeauStockage) {
+        this.#bandeauStockage = el(
+          "div",
+          { class: "bandeau-avertissement bandeau-stockage", role: "status" },
+          "Votre navigateur peut effacer vos réponses : exportez à chaque fin de bloc. " +
+            "Chrome ou Edge recommandés.",
+        );
+        this.#avertissements.push(this.#bandeauStockage);
+        this.#racine.prepend(this.#bandeauStockage);
+      } else if (persistant && this.#bandeauStockage) {
+        this.#avertissements = this.#avertissements.filter((b) => b !== this.#bandeauStockage);
+        this.#bandeauStockage.remove();
+        this.#bandeauStockage = null;
+      }
+    });
+  }
+
+  /**
+   * Sauvegarde, hors du journal, le temps actif de la présentation en cours : à la
+   * reprise de la même présentation dans une autre session, il est repris et cumulé.
+   */
+  #sauverChrono(): void {
+    if (this.#cleChrono === null || !this.#stockage) return;
+    const valeur: ChronoSauve = { cle: this.#cleChrono, duree_ms: Math.round(this.#chrono.dureeS() * 1000) };
+    const avant = this.#meta.chrono as ChronoSauve | undefined;
+    if (avant?.cle === valeur.cle && avant.duree_ms === valeur.duree_ms) return;
+    this.#meta.chrono = valeur;
+    void this.#stockage.ecrireMeta("chrono", valeur).catch(() => {});
   }
 
   #erreurStockage(): void {
@@ -318,7 +376,7 @@ export class Application {
       navigateur: navigator.userAgent,
     });
     if (sauvegarde) this.#consigner("import", { n_entrees: journal.entrees.length - 1 });
-    void demanderPersistance().then((persistant) => this.#consigner("stockage", { persistant }));
+    this.#demanderPersistance();
     if (p.index.version_app_attendue !== VERSION_APP) {
       this.#consigner("version_differente", {
         version_app: VERSION_APP,
@@ -447,7 +505,7 @@ export class Application {
   #evenement(rang: number, e: EvenementLecture): void {
     switch (e.type) {
       case "longueur_page":
-        this.#consigner("longueur_page", { rang, page_s: e.pageS });
+        this.#consigner("longueur_page", { rang, page_s: e.pageS, debut_ms: Math.round(e.debutS * 1000) });
         break;
       case "sensibilite":
       case "sensibilite_ecg":
@@ -510,8 +568,24 @@ export class Application {
       return;
     }
     this.#tAffichageMs = Date.now();
-    this.#consigner("affichage", { rang: l.rang, bloc: l.bloc, presentation_id: l.presentation_id });
+    // Temps actif et sessions des affichages précédents de cette présentation (depuis sa
+    // dernière validation ou réouverture), par exemple avant une fermeture du navigateur.
+    this.#sauverChrono();
+    const journal = this.#journal as Journal;
+    const precedents = affichagesEnCours(journal.entrees, l.rang);
+    const cle = precedents[0]?.n ?? journal.entrees.length;
+    this.#nSessions = new Set([...precedents.map((x) => x.session), journal.session]).size;
+    this.#consigner("affichage", {
+      rang: l.rang,
+      bloc: l.bloc,
+      presentation_id: l.presentation_id,
+      debut_ms: Math.round(this.#ecran.debutS * 1000),
+      page_s: (this.#reglages as Reglages).pageS,
+    });
     this.#chrono = new ChronoActif(INACTIVITE_MAX_S);
+    const sauve = this.#meta.chrono as ChronoSauve | undefined;
+    if (precedents.length > 0 && sauve?.cle === cle) this.#chrono.ajouter(sauve.duree_ms);
+    this.#cleChrono = cle;
     this.#chrono.demarrer();
   }
 
@@ -562,6 +636,7 @@ export class Application {
       t_affichage_ms: this.#tAffichageMs,
       t_validation_ms: Date.now(),
       duree_active_ms: Math.round(this.#chrono.dureeS() * 1000),
+      n_sessions: this.#nSessions,
       n_pages_vues: ecran.nPagesVues,
       longueur_page_finale: r.pageS,
       sensibilite_finale: r.uvParMmEeg,
@@ -570,11 +645,13 @@ export class Application {
       version_app: VERSION_APP,
       sha256_paquet: this.#shaValeur,
     };
+    this.#cleChrono = null;
     const issue = s.enregistrer(rep);
     const ecriture = (this.#journal as Journal).consigner("validation", { reponse: rep }, { reponse: rep });
     let fichier: string | null = null;
     if (issue.finBloc) {
       this.#consigner("fin_bloc", { bloc: l.bloc, entrainement: l.entrainement, fin_plan: issue.finPlan });
+      this.#demanderPersistance();
       fichier = this.#exporter("fin_bloc", l.bloc);
     }
     this.#validationEnCours = true;
@@ -645,6 +722,9 @@ export class Application {
   }
 
   #quitter(): void {
+    this.#chrono.pause();
+    this.#sauverChrono();
+    this.#cleChrono = null;
     this.#jeton++;
     this.#liberer();
     this.#consigner("quitter", {});
@@ -687,6 +767,7 @@ export class Application {
       ? []
       : [...this.#racine.childNodes].filter((n) => !this.#avertissements.includes(n as HTMLElement));
     this.#chrono.pause();
+    this.#sauverChrono();
     this.#jeton++;
     this.#liberer();
     paquet.verrouiller();

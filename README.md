@@ -17,7 +17,7 @@ config_lecture.yaml                   réglages de lecture (annexe D)
 config_local.exemple.yaml             modèle de configuration locale (sans valeurs)
 outils/                               verifier_absence_donnees.py (hook et CI)
 preparation/                          generer_base_synthetique.py (puis préparation, J2)
-suivi/                                chaine.py, suivi.py, discordances.py, lever_aveugle.py
+suivi/                                chaine.py, suivi.py, portion.py, discordances.py, lever_aveugle.py
 web/                                  application (TypeScript + Vite)
 tests/                                pytest ; données synthétiques générées à la volée
 engagements/                          empreintes SHA-256 seulement
@@ -182,7 +182,8 @@ Les exports reçus des relecteurs sont rangés dans un dossier hors du dépôt
 prolongeant le précédent.
 
 1. Progression, sans la clé (page `suivi_progression.html`, écrite dans le
-   dossier des exports) :
+   dossier des exports), avec la portion de la fenêtre réellement affichée
+   (`suivi/portion.py`) :
 
    ```bash
    .venv/bin/python suivi/suivi.py /chemin/des/exports

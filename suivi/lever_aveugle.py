@@ -10,7 +10,8 @@ Deux temps, deux lancements :
 2. **Fusion.** Relancé avec les mêmes exports, une fois le verrou committé à
    l'identique, il fusionne les exports et la clé et écrit, dans le dossier secret :
    - ``releve_phaseX.csv`` : une ligne par présentation de la clé, avec les réponses
-     de L1 et de L2 ;
+     de L1 et de L2 ; ``vu_avant_s`` et ``vu_apres_s`` sont les secondes de [−40 ; 0[
+     et de [0 ; 40] réellement affichées (``suivi/portion.py``) ;
    - ``releve_long_phaseX.csv`` : une ligne par lecteur (L1, L2, CONS) et par
      présentation, avec la réponse, les types, l'artefact, les temps et les colonnes
      de la clé ;
@@ -68,7 +69,10 @@ CHAMPS_RELEVE = (
     "autre_texte",
     "artefact",
     "duree_active_ms",
+    "n_sessions",
     "n_pages_vues",
+    "vu_avant_s",
+    "vu_apres_s",
     "rouverte",
 )
 # Relevé long : champs de chaque réponse, puis les colonnes de la clé.
@@ -84,7 +88,10 @@ CHAMPS_RELEVE_LONG = (
     "t_affichage_ms",
     "t_validation_ms",
     "duree_active_ms",
+    "n_sessions",
     "n_pages_vues",
+    "vu_avant_s",
+    "vu_apres_s",
     "rouverte",
 )
 # Colonnes de la clé propres à une présentation (et non au segment) : pour une

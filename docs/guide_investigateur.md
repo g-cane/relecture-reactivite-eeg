@@ -297,6 +297,27 @@ lecteur : blocs faits, dernière activité, temps médian par segment, répartit
 des réponses (sans levée d'aveugle), part d'artefacts, et le contrôle
 d'intégrité. Elle n'utilise pas la clé.
 
+Elle donne aussi, par lecteur, la **portion de la fenêtre réellement affichée**,
+reconstituée depuis le journal (`suivi\portion.py`) :
+
+- la part des réponses pour lesquelles au moins 39 s des 40 s qui suivent le
+  marqueur ont été affichées ;
+- la liste des réponses validées avec moins de 30 s affichées après le marqueur
+  (bloc et rang), aussi écrite dans la console.
+
+Une réponse de la liste n'est pas une erreur : rien n'impose une durée de
+lecture dans l'application. C'est un signal pour en reparler avec le relecteur,
+sans lui donner aucune information sur les segments. Pour le détail d'un export,
+rang par rang :
+
+```bat
+.venv\Scripts\python suivi\portion.py D:\relecture_secret\exports\export_L1_phase1_bloc03_20270115-1012.json
+```
+
+Le temps actif d'une réponse (`duree_active_ms`) cumule toutes les sessions où
+la présentation a été affichée (fermeture puis reprise du navigateur) ;
+`n_sessions` en donne le nombre.
+
 Codes de sortie : 0 tout est intègre ; 1 au moins une lecture n'est pas
 intègre (voir la page) ; 2 erreur (dossier introuvable, sortie demandée dans le
 dépôt…).
@@ -354,7 +375,10 @@ git push
 **Second lancement** (même commande) : il vérifie que le verrou est committé à
 l'identique et correspond toujours aux exports, puis écrit dans le dossier
 secret `releve_phase1.csv`, `releve_long_phase1.csv`, `consensus_phase1.csv` et
-`journal_levee_phase1.txt`.
+`journal_levee_phase1.txt`. Les relevés portent, pour chaque réponse,
+`n_sessions`, `vu_avant_s` et `vu_apres_s` (secondes de [−40 ; 0[ et de [0 ; 40]
+réellement affichées). Pour les exports d'avant la version 1.0.0-rc3, ces
+secondes sont déduites des règles de navigation, et `n_sessions` est vide.
 
 - Il refuse tant que L1, L2 et CONS ne sont pas complets, sauf avec
   `--partiel`, ce qui est consigné dans le journal de levée. Une chaîne non
@@ -394,5 +418,6 @@ Les paquets de phase 2 ont été construits et engagés avec ceux de la phase 1
 | **Export modifié ou incomplet** | `suivi.py` le signale (code 1). Demandez un nouvel export au relecteur (« Exporter ») ; n'éditez jamais un export. |
 | **Écart de version** (avertissement à l'ouverture) | Le relecteur n'est pas sur l'adresse versionnée prévue, ou les paquets ont été construits pour une autre version. Vérifiez l'adresse ; si les paquets ne sont pas encore lus, reconstruisez-les à la bonne version (section 7) **avant** le commit des engagements. L'écart est consigné dans le journal. |
 | **« Ce paquet est déjà ouvert dans un autre onglet »** | Fermer l'autre onglet. |
+| **Bandeau « Votre navigateur peut effacer vos réponses »** | Le navigateur a refusé le stockage persistant (vu avec Opera). La lecture continue ; l'application le redemande à chaque fin de bloc et retire le bandeau dès qu'il est accordé. Insistez pour que le relecteur envoie l'export de chaque bloc, et conseillez Chrome ou Edge. |
 | **Verrou refusé** au second lancement | Le verrou n'est pas committé, ou un export a changé depuis. Ne modifiez pas le verrou : relancez le premier lancement après avoir compris l'écart. |
 | **Le hook refuse un commit** | Le message indique le chemin et la règle. Retirez le fichier fautif de l'index (`git restore --staged <fichier>`) ; ne contournez jamais le hook. |

@@ -57,6 +57,7 @@ function reponse(rang: number, bloc: number, autre = ""): ReponseEnregistree {
     t_affichage_ms: 1_765_000_000_000 + rang * 60_000,
     t_validation_ms: 1_765_000_030_000 + rang * 60_000,
     duree_active_ms: 20_000 + rang,
+    n_sessions: 1,
     n_pages_vues: 3,
     longueur_page_finale: 10,
     sensibilite_finale: 7,

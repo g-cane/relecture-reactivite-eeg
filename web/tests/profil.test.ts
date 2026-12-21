@@ -79,17 +79,17 @@ describe("consignes", () => {
     const cdc = readFileSync(new URL("../../CAHIER_DES_CHARGES.md", import.meta.url), "utf-8");
     const annexe = cdc.slice(cdc.indexOf("## Annexe A"), cdc.indexOf("## Annexes B et C"));
     expect(annexe.split("\n")[0]).toBe(
-      "## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 17/12/2026)",
+      "## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 21/12/2026)",
     );
     expect(annexe).not.toContain("à valider");
     const texte = texteConsignes();
-    expect(texte.split("\n").slice(0, 2)).toEqual(["Consignes aux relecteurs", "Texte validé le 17/12/2026."]);
+    expect(texte.split("\n").slice(0, 2)).toEqual(["Consignes aux relecteurs", "Texte validé le 21/12/2026."]);
     expect(texte).not.toContain("à valider");
   });
 
   it("empreinte figée : toute modification du texte validé doit être délibérée", () => {
     const attendue = createHash("sha256").update(texteConsignes(), "utf8").digest("hex");
     expect(EMPREINTE_CONSIGNES).toBe(attendue);
-    expect(EMPREINTE_CONSIGNES).toBe("80eb96a7d39bd28081c5b655399aac0731093bb734a75267cc4622d0e9059651");
+    expect(EMPREINTE_CONSIGNES).toBe("e35863d39ff2572b41c9209cbacaa9331577c64d7264c62765f41f717c6fccfd");
   });
 });

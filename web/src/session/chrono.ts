@@ -20,6 +20,11 @@ export class ChronoActif {
     }
   }
 
+  /** Ajoute un temps actif déjà compté, en ms (sessions précédentes de la même présentation). */
+  ajouter(ms: number): void {
+    if (Number.isFinite(ms) && ms > 0) this.#totalMs += ms;
+  }
+
   /** Démarre (ou reprend après une pause) : l'instant présent compte comme une action. */
   demarrer(): void {
     this.#derniere = this.#maintenant();

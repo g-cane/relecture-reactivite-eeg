@@ -30,7 +30,7 @@ export type EvenementLecture =
       type: "page_suivante" | "page_precedente" | "demi_page" | "recentrer" | "frise";
       debutS: number;
     }
-  | { type: "longueur_page"; pageS: number }
+  | { type: "longueur_page"; pageS: number; debutS: number }
   | { type: "sensibilite"; uvParMm: number }
   | { type: "sensibilite_ecg"; uvParMm: number }
   | { type: "filtres"; filtres: ReglageFiltres };
@@ -305,7 +305,7 @@ export class EcranLecture {
     r.pageS = (r.pageS === 10 ? 30 : 10) as DureePage;
     this.#debutS = borner(centre - r.pageS / 2, this.#bornes());
     this.#boutonPage.blur();
-    this.#o.surEvenement?.({ type: "longueur_page", pageS: r.pageS });
+    this.#o.surEvenement?.({ type: "longueur_page", pageS: r.pageS, debutS: this.#debutS });
     this.#majTextes();
     this.dessiner();
   }
