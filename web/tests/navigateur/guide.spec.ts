@@ -30,10 +30,15 @@ test("le guide est autonome : ni script, ni ressource externe", async ({ page })
   expect(sorties).toEqual([]);
 });
 
-test("le guide tient sur 2 pages A4", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "page.pdf n'existe que dans Chromium");
-  await page.goto("/guide_relecteur.html");
-  const pdf = await page.pdf({ format: "A4", preferCSSPageSize: true, printBackground: true });
-  const pages = pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g) ?? [];
-  expect(pages.length).toBe(2);
-});
+// Police du système, puis une police large (DejaVu Sans, courante sous Linux) : le guide
+// doit tenir sur 2 pages quelle que soit la police de repli.
+for (const police of [null, "DejaVu Sans"]) {
+  test(`le guide tient sur 2 pages A4${police ? ` (${police})` : ""}`, async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "page.pdf n'existe que dans Chromium");
+    await page.goto("/guide_relecteur.html");
+    if (police) await page.addStyleTag({ content: `body { font-family: "${police}", sans-serif; }` });
+    const pdf = await page.pdf({ format: "A4", preferCSSPageSize: true, printBackground: true });
+    const pages = pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g) ?? [];
+    expect(pages.length).toBe(2);
+  });
+}
