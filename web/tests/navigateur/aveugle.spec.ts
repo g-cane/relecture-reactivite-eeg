@@ -302,6 +302,12 @@ for (const phase of [1, 2]) {
     const p = verite.paquets.find((x) => x.phase === phase && x.lecteur === "L1") as PaquetTest;
     const seg = (sid: string) => verite.segments[sid] as Segment;
     await page.addInitScript(instrumenter);
+    // Stockage non persistant, réponse immédiate : le bandeau est là dès l'ouverture, pour
+    // toutes les présentations (la réponse du navigateur arrive à un instant variable).
+    await page.addInitScript(() => {
+      const cible = (globalThis as { StorageManager?: { prototype: object } }).StorageManager?.prototype ?? navigator.storage;
+      Object.defineProperty(cible, "persist", { configurable: true, writable: true, value: () => Promise.resolve(false) });
+    });
     const consoles: { type: string; texte: string }[] = [];
     page.on("console", (m) => consoles.push({ type: m.type(), texte: m.text() }));
     page.on("pageerror", (e) => consoles.push({ type: "pageerror", texte: String(e) }));

@@ -31,6 +31,22 @@ function etatsJournalises(page: Page): Promise<boolean[]> {
   });
 }
 
+/**
+ * Remplace navigator.storage.persist() (sur le prototype, pour tous les navigateurs) :
+ * réponses successives données, la dernière répétée ; nombre d'appels dans
+ * `window.demandesPersistance`.
+ */
+function simulerPersist(reponses: boolean[]): void {
+  let n = 0;
+  const cible = (globalThis as { StorageManager?: { prototype: object } }).StorageManager?.prototype ?? navigator.storage;
+  Object.defineProperty(cible, "persist", {
+    configurable: true,
+    writable: true,
+    value: () => Promise.resolve(reponses[Math.min(n++, reponses.length - 1)] as boolean),
+  });
+  Object.defineProperty(window, "demandesPersistance", { configurable: true, get: () => n });
+}
+
 /** Cote « non » les `n` segments restants du bloc, jusqu'à l'écran de fin de bloc `titre`. */
 async function coterJusquAuBloc(page: Page, n: number, titre: string): Promise<void> {
   const compteur = () => page.evaluate(() => document.querySelector(".entete .compteur")?.textContent ?? null);
@@ -48,15 +64,7 @@ async function coterJusquAuBloc(page: Page, n: number, titre: string): Promise<v
 }
 
 test("persist() refusé, puis accordé : bandeau, nouvelle demande à chaque fin de bloc", async ({ page }) => {
-  await page.addInitScript(() => {
-    const reponses = [false, false, true];
-    let n = 0;
-    Object.defineProperty(navigator.storage, "persist", {
-      configurable: true,
-      value: async () => reponses[Math.min(n++, reponses.length - 1)],
-    });
-    Object.defineProperty(window, "demandesPersistance", { get: () => n });
-  });
+  await page.addInitScript(simulerPersist, [false, false, true]);
   await ouvrirDemo(page);
   const bandeau = page.locator(".bandeau-stockage");
   await expect(bandeau).toHaveText(BANDEAU);
@@ -78,9 +86,7 @@ test("persist() refusé, puis accordé : bandeau, nouvelle demande à chaque fin
 });
 
 test("persist() accordé d'emblée : ni bandeau, ni nouvelle entrée en fin de bloc", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator.storage, "persist", { configurable: true, value: async () => true });
-  });
+  await page.addInitScript(simulerPersist, [true]);
   await ouvrirDemo(page);
   await expect.poll(() => etatsJournalises(page)).toEqual([true]);
   await coterJusquAuBloc(page, 2, "Entraînement terminé");
