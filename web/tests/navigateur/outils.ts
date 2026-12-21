@@ -27,8 +27,11 @@ export function surveillerReseau(page: Page): string[] {
   return sorties;
 }
 
-/** Première utilisation : profil, calibration proposée, consignes. */
-export async function premiereUtilisation(page: Page, code = "DEMO"): Promise<void> {
+/**
+ * Première utilisation : profil, calibration (proposée, ou rectangle de `largeurCartePx`
+ * px CSS, soit largeurCartePx / 85,6 px par mm), consignes.
+ */
+export async function premiereUtilisation(page: Page, code = "DEMO", largeurCartePx?: number): Promise<void> {
   if (code === "CONS") {
     await page.locator("#initiales_l1").fill("AB");
     await page.locator("#initiales_l2").fill("CD");
@@ -40,6 +43,7 @@ export async function premiereUtilisation(page: Page, code = "DEMO"): Promise<vo
     await page.getByRole("radio", { name: "non" }).check();
   }
   await page.getByRole("button", { name: "Enregistrer" }).click();
+  if (largeurCartePx !== undefined) await page.getByLabel("Largeur du rectangle").fill(String(largeurCartePx));
   await page.getByRole("button", { name: "Valider la calibration" }).click();
   await page.locator("#consignes-lues").check();
   await page.getByRole("button", { name: "Commencer la lecture" }).click();
@@ -51,12 +55,13 @@ export async function ouvrirDemo(
   motDePasse = MOT_DE_PASSE_DEMO,
   fichier = paquetDemo(),
   code = "DEMO",
+  largeurCartePx?: number,
 ): Promise<void> {
   await page.goto("/");
   await page.locator("#fichier-paquet").setInputFiles(fichier);
   await page.locator("#mot-de-passe").fill(motDePasse);
   await page.getByRole("button", { name: "Ouvrir" }).click();
-  await premiereUtilisation(page, code);
+  await premiereUtilisation(page, code, largeurCartePx);
   await expect(page.locator(".zone-trace canvas")).toBeVisible();
 }
 
@@ -106,8 +111,10 @@ export function metaStockee(page: Page, cle: string): Promise<unknown> {
   }, cle);
 }
 
-/** Entrées du journal stocké (IndexedDB) : type et détails. */
-export function entreesStockees(page: Page): Promise<{ type: string; details: Record<string, unknown> }[]> {
+/** Entrées du journal stocké (IndexedDB) : type, détails et session. */
+export function entreesStockees(
+  page: Page,
+): Promise<{ type: string; details: Record<string, unknown>; session: string }[]> {
   return page.evaluate(async () => {
     const nom = (await indexedDB.databases())
       .map((b) => b.name ?? "")
@@ -118,12 +125,13 @@ export function entreesStockees(page: Page): Promise<{ type: string; details: Re
       r.onsuccess = () => ok(r.result);
       r.onerror = () => ko(r.error);
     });
-    const entrees = await new Promise<{ type: string; details: Record<string, unknown> }[]>((ok, ko) => {
+    type E = { type: string; details: Record<string, unknown>; session: string };
+    const entrees = await new Promise<E[]>((ok, ko) => {
       const r = db.transaction("journal").objectStore("journal").getAll();
-      r.onsuccess = () => ok(r.result as { type: string; details: Record<string, unknown> }[]);
+      r.onsuccess = () => ok(r.result as E[]);
       r.onerror = () => ko(r.error);
     });
     db.close();
-    return entrees.map((e) => ({ type: e.type, details: e.details }));
+    return entrees.map((e) => ({ type: e.type, details: e.details, session: e.session }));
   });
 }

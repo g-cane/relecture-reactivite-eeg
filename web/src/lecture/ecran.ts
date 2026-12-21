@@ -2,6 +2,7 @@
 // Le DOM ne contient rien qui identifie le segment : seulement la position dans le
 // plan, et le tracé, dessiné dans un canvas.
 import { el, nombreFr } from "../dom";
+import type { MesureTrace } from "../ecrans/largeur";
 import {
   COUPE_BANDE_HZ,
   decrireFiltres,
@@ -59,8 +60,8 @@ export interface OptionsEcran {
   surReprendre?: () => void;
   /** Boutons ajoutés à droite de l'en-tête (export à la demande). */
   actionsEntete?: HTMLElement[];
-  /** Base de temps du tracé (mm/s), à chaque mise à jour des textes de la barre d'outils. */
-  surBaseDeTemps?: (mmParS: number) => void;
+  /** Mesure du tracé (largeur, calibration, page, base de temps), à chaque mise à jour des textes. */
+  surMesureTrace?: (m: MesureTrace) => void;
   /** Reprise après un verrouillage : même page, mêmes pages déjà vues. */
   reprise?: { debutS: number; pagesVues: readonly string[] };
 }
@@ -295,16 +296,18 @@ export class EcranLecture {
     const t = this.mesureTrace;
     if (t) {
       this.#baseTemps.textContent = `Base de temps : ${nombreFr(t.mmParS, 1)} mm/s`;
-      this.#o.surBaseDeTemps?.(t.mmParS);
+      this.#o.surMesureTrace?.(t);
     }
   }
 
-  /** Largeur du tracé (px CSS) et base de temps (mm/s), ou null hors de l'écran. */
-  get mesureTrace(): { largeurPx: number; mmParS: number } | null {
+  /** Largeur du tracé (px CSS), calibration, page et base de temps (mm/s), ou null hors de l'écran. */
+  get mesureTrace(): MesureTrace | null {
     const largeur = this.#zone.clientWidth;
     if (largeur <= 0) return null;
     const largeurPx = Math.max(0, largeur - MARGES.gauche - MARGES.droite);
-    return { largeurPx, mmParS: mmParSeconde(largeurPx, this.#o.pxParMm, this.#o.reglages.pageS) };
+    const { pxParMm } = this.#o;
+    const pageS = this.#o.reglages.pageS;
+    return { largeurPx, pxParMm, pageS, mmParS: mmParSeconde(largeurPx, pxParMm, pageS) };
   }
 
   #changerSens(v: number): void {

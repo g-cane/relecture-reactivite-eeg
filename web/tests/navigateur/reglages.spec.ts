@@ -1,5 +1,5 @@
 // Réglages de lecture (§ 6.3) : longueur de page 10, 20 ou 30 s (20 s par défaut) et
-// recentrage ; bouton des filtres et touche F ; bandeau de largeur et base de temps,
+// recentrage ; bouton des filtres et touche F ; largeur du tracé et base de temps,
 // journalisées.
 import { expect, type Page, test } from "@playwright/test";
 import { entreesStockees, ouvrirDemo } from "./outils";
@@ -8,6 +8,7 @@ test.use({ viewport: { width: 1920, height: 1080 } });
 
 interface Mesure {
   largeur_trace_px: number;
+  largeur_trace_dixiemes_mm: number;
   mm_par_s_milliemes: number;
 }
 
@@ -84,51 +85,29 @@ for (const [nom, code] of [
   });
 }
 
-test.describe("fenêtre de 1272 px, puis de 1920 px", () => {
-  test.use({ viewport: { width: 1272, height: 900 } });
-  test("bandeau avec la base de temps ; largeur du tracé et base de temps journalisées", async ({ page }) => {
-    await ouvrirDemo(page);
-    const bandeau = page.locator(".bandeau-largeur");
-    await expect(bandeau).toBeVisible();
-    await expect(bandeau).toHaveAttribute("role", "status");
-    const texteBase = (await page.locator(".base-temps").textContent()) ?? "";
-    const mm = /(\d+,\d) mm\/s/.exec(texteBase)?.[1];
-    await expect(bandeau).toHaveText(
-      `Fenêtre étroite : agrandissez-la ou passez en plein écran (F11). Base de temps actuelle : ${mm} mm/s.`,
-    );
-    // Non bloquant : on navigue et on change la page.
-    await page.keyboard.press("p");
-    const mm30 = /(\d+,\d) mm\/s/.exec((await page.locator(".base-temps").textContent()) ?? "")?.[1];
-    await expect(bandeau).toContainText(`Base de temps actuelle : ${mm30} mm/s.`);
-
-    const aff = (await details(page, "affichage"))[0] as unknown as Mesure;
-    const lp = (await details(page, "longueur_page"))[0] as unknown as Mesure;
-    expect(aff.largeur_trace_px).toBeGreaterThan(500);
-    expect(aff.largeur_trace_px).toBeLessThan(1272);
-    expect((aff.mm_par_s_milliemes / 1000).toFixed(1).replace(".", ",")).toBe(mm);
-    expect((lp.mm_par_s_milliemes / 1000).toFixed(1).replace(".", ",")).toBe(mm30);
-    expect(lp.largeur_trace_px).toBe(aff.largeur_trace_px);
-
-    // 1920 px : le seuil est franchi, le bandeau disparaît ; c'est journalisé.
-    await page.setViewportSize({ width: 1920, height: 900 });
-    await expect(bandeau).toBeHidden();
-    await expect.poll(async () => (await details(page, "fenetre_etroite")).length).toBe(2);
-    const [avant, apres] = (await details(page, "fenetre_etroite")) as Record<string, unknown>[];
-    expect(avant).toEqual({ largeur_px: 1272, etroite: true, largeur_trace_px: null, mm_par_s_milliemes: null });
-    expect(apres).toMatchObject({ largeur_px: 1920, etroite: false });
-    expect(apres?.largeur_trace_px as number).toBeGreaterThan(aff.largeur_trace_px);
-    expect(apres?.mm_par_s_milliemes as number).toBeGreaterThan(lp.mm_par_s_milliemes);
-
-    // La réponse porte la base de temps à la validation.
-    await page.keyboard.press("n");
-    await page.keyboard.press("Enter");
-    await expect(page.locator(".entete .position")).toHaveText("Phase 1 — entraînement — segment 2/2");
-    const validation = (await details(page, "validation"))[0]?.reponse as {
-      mm_par_s_final_milliemes: number;
-      longueur_page_finale: number;
-    };
-    const texteFinal = /(\d+,\d) mm\/s/.exec((await page.locator(".base-temps").textContent()) ?? "")?.[1];
-    expect((validation.mm_par_s_final_milliemes / 1000).toFixed(1).replace(".", ",")).toBe(texteFinal);
-    expect(validation.longueur_page_finale).toBe(30);
-  });
+test("base de temps dans le journal et dans la réponse ; largeur du tracé en px et en dixièmes de mm", async ({
+  page,
+}) => {
+  await ouvrirDemo(page);
+  const mmTexte = async () => /(\d+,\d) mm\/s/.exec((await page.locator(".base-temps").textContent()) ?? "")?.[1];
+  const mm20 = await mmTexte();
+  await page.keyboard.press("p");
+  const mm30 = await mmTexte();
+  const aff = (await details(page, "affichage"))[0] as unknown as Mesure;
+  const lp = (await details(page, "longueur_page"))[0] as unknown as Mesure;
+  expect((aff.mm_par_s_milliemes / 1000).toFixed(1).replace(".", ",")).toBe(mm20);
+  expect((lp.mm_par_s_milliemes / 1000).toFixed(1).replace(".", ",")).toBe(mm30);
+  expect(lp.largeur_trace_px).toBe(aff.largeur_trace_px);
+  expect(Number.isSafeInteger(aff.largeur_trace_dixiemes_mm)).toBe(true);
+  expect(lp.largeur_trace_dixiemes_mm).toBe(aff.largeur_trace_dixiemes_mm);
+  // La réponse porte la base de temps à la validation.
+  await page.keyboard.press("n");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".entete .position")).toHaveText("Phase 1 — entraînement — segment 2/2");
+  const validation = (await details(page, "validation"))[0]?.reponse as {
+    mm_par_s_final_milliemes: number;
+    longueur_page_finale: number;
+  };
+  expect((validation.mm_par_s_final_milliemes / 1000).toFixed(1).replace(".", ",")).toBe(await mmTexte());
+  expect(validation.longueur_page_finale).toBe(30);
 });

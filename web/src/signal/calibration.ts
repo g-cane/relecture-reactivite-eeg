@@ -36,18 +36,33 @@ export function calibrationValable(c: Calibration | null, devicePixelRatio: numb
   return c !== null && Math.abs(c.devicePixelRatio - devicePixelRatio) < 1e-6;
 }
 
-/** Appelle `rappel` à chaque changement de devicePixelRatio ; renvoie la fonction d'arrêt. */
-export function surveillerZoom(rappel: (dpr: number) => void): () => void {
-  let arret = () => {};
+/**
+ * Appelle `rappel` à chaque changement de devicePixelRatio ; renvoie la fonction d'arrêt.
+ * Trois sources, car aucune n'est garantie partout : la requête média de résolution, le
+ * redimensionnement de la fenêtre, et une vérification chaque seconde.
+ */
+export function surveillerZoom(rappel: (dpr: number) => void, periodeMs = 1000): () => void {
+  let connu = window.devicePixelRatio || 1;
+  let arreterMq = () => {};
+  const verifier = () => {
+    const dpr = window.devicePixelRatio || 1;
+    if (dpr === connu) return;
+    connu = dpr;
+    armer();
+    rappel(dpr);
+  };
   const armer = () => {
-    const mq = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    const surChangement = () => {
-      rappel(window.devicePixelRatio);
-      armer();
-    };
-    mq.addEventListener("change", surChangement, { once: true });
-    arret = () => mq.removeEventListener("change", surChangement);
+    arreterMq();
+    const mq = matchMedia(`(resolution: ${connu}dppx)`);
+    mq.addEventListener("change", verifier, { once: true });
+    arreterMq = () => mq.removeEventListener("change", verifier);
   };
   armer();
-  return () => arret();
+  window.addEventListener("resize", verifier);
+  const minuterie = setInterval(verifier, periodeMs);
+  return () => {
+    arreterMq();
+    window.removeEventListener("resize", verifier);
+    clearInterval(minuterie);
+  };
 }

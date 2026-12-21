@@ -14,6 +14,7 @@ export type TypeEntree =
   | "version_differente"
   | "calibration"
   | "fenetre_etroite"
+  | "bandeau_largeur"
   | "zoom_modifie"
   | "affichage"
   | "navigation"

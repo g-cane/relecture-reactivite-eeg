@@ -102,7 +102,7 @@ test("persist() refusé dans une fenêtre de 1272 px : les deux bandeaux, sans g
   const largeur = page.locator(".bandeau-largeur");
   await expect(stockage).toHaveText(BANDEAU);
   await expect(largeur).toBeVisible();
-  await expect(largeur).toHaveText(/^Fenêtre étroite : agrandissez-la ou passez en plein écran \(F11\)\. Base de temps actuelle : \d+,\d mm\/s\.$/);
+  await expect(largeur).toContainText(/^Zone de tracé étroite \(\d+,\d cm\) : en page de 20 s, la base de temps est de \d+,\d mm\/s\./);
   const trace = page.locator(".zone-trace canvas");
   await expect(trace).toBeVisible();
   type Boite = { x: number; y: number; width: number; height: number };

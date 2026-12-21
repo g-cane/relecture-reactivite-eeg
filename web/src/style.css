@@ -74,6 +74,23 @@ kbd {
   border-bottom: 1px solid #e0c060;
 }
 
+.bandeau-largeur:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.bandeau-largeur .fermer-bandeau {
+  flex: none;
+}
+
+.calibration .motif-calibration {
+  padding: 0.4rem 0.8rem;
+  background: #fff4d6;
+  border: 1px solid #e0c060;
+  border-radius: 4px;
+}
+
 /* Ouverture et calibration */
 .ouverture,
 .calibration {

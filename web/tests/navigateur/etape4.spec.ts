@@ -92,20 +92,37 @@ test("fin de bloc : le téléchargement part dans le geste de la validation, nom
   expect((await lire(d2)).journal.filter((e) => e.type === "export")).toHaveLength(2);
 });
 
-test.describe("fenêtre étroite", () => {
+test.describe("zone de tracé étroite", () => {
   test.use({ viewport: { width: 1200, height: 800 } });
-  test("l'avertissement non bloquant est consigné dans le journal", async ({ page }) => {
+  test("l'avertissement non bloquant est consigné dans le journal, en entiers", async ({ page }) => {
     await ouvrirDemo(page);
-    await expect(page.locator(".bandeau-largeur")).toContainText("Fenêtre étroite");
+    await expect(page.locator(".bandeau-largeur")).toContainText("Zone de tracé étroite");
     await page.setViewportSize({ width: 1920, height: 800 });
     await expect(page.locator(".bandeau-largeur")).toBeHidden();
     const x = await exporter(page);
-    const largeur = x.journal.filter((e) => e.type === "fenetre_etroite").map((e) => e.details);
-    // À l'ouverture, aucun tracé : largeur du tracé et base de temps nulles.
+    const largeur = x.journal.filter((e) => e.type === "bandeau_largeur").map((e) => e.details);
+    const entier = expect.any(Number);
     expect(largeur).toEqual([
-      { largeur_px: 1200, etroite: true, largeur_trace_px: null, mm_par_s_milliemes: null },
-      { largeur_px: 1920, etroite: false, largeur_trace_px: expect.any(Number), mm_par_s_milliemes: expect.any(Number) },
+      {
+        evenement: "affiche",
+        largeur_fenetre_px: 1200,
+        page_s: 20,
+        largeur_trace_px: entier,
+        largeur_trace_dixiemes_mm: entier,
+        mm_par_s_milliemes: entier,
+      },
+      {
+        evenement: "masque",
+        largeur_fenetre_px: 1920,
+        page_s: 20,
+        largeur_trace_px: entier,
+        largeur_trace_dixiemes_mm: entier,
+        mm_par_s_milliemes: entier,
+      },
     ]);
+    for (const d of largeur) for (const v of Object.values(d)) if (typeof v === "number") expect(Number.isSafeInteger(v)).toBe(true);
+    expect((largeur[0]?.largeur_trace_dixiemes_mm as number) < 3000).toBe(true);
+    expect((largeur[1]?.largeur_trace_dixiemes_mm as number) >= 3000).toBe(true);
   });
 });
 
