@@ -1,0 +1,16 @@
+{
+  "phase": 2,
+  "algorithme": "sha256",
+  "date": "2026-12-16T08:57:21Z",
+  "version_code": "0.2.0",
+  "sha256": {
+    "cle_segments": "03d2ec81050b9c7385cfae4cc33efbdcb81b04d39aae1706858f1d1a7711a6d6",
+    "graine_salee": "78290229f1b34a797a7f2e9802434bcedb49f24eae8473a6c4d40d072497a115",
+    "plan_l1": "2b81826a6aefca64f8f41d33b97968fe4725fb171e4409bafd774cb412917db0",
+    "plan_l2": "95769fe541171fe741fbbe4e82b960ab1b104c7bf7d3b8072215f43fab1aa7a8",
+    "paquet_l1": "abc9d4ec9d9c7362daa58a406018d6f3857c622ed5a10887d0feb7ee8c9bbdc1",
+    "paquet_l2": "03b8de208754abf4f783e426efd36861c71b4ce330b538971e931e11616167eb"
+  },
+  "commit": "402f52a5c081473fcdfb1635d68a3de75fdc1b01",
+  "horodatage": "2026-12-21T22:48:38Z"
+}
