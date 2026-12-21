@@ -8,6 +8,14 @@ import { PanneauCotation } from "./cotation/panneau";
 import { actionDeTouche, type EtatCotation, TYPES } from "./cotation/regles";
 import { el } from "./dom";
 import { ecranCalibration } from "./ecrans/calibration";
+import {
+  type BandeauLargeur,
+  bandeauLargeur,
+  type EvenementBandeau,
+  LARGEUR_TRACE_MIN_MM_DEFAUT,
+  largeurTraceMm,
+  type MesureTrace,
+} from "./ecrans/largeur";
 import { ecranConsignes } from "./ecrans/consignes";
 import { ecranDemo } from "./ecrans/demo";
 import { ecranAuRevoir, ecranFinBloc, type Progression } from "./ecrans/finbloc";
@@ -127,6 +135,23 @@ interface Reprise {
   enPause: boolean;
 }
 
+interface DetailsMesure {
+  largeur_trace_px: number | null;
+  largeur_trace_dixiemes_mm: number | null;
+  mm_par_s_milliemes: number | null;
+}
+
+/** Mesure du tracé pour le journal : entiers seulement (px, dixièmes de mm, millièmes de mm/s). */
+function detailsMesure(m: MesureTrace | null): DetailsMesure {
+  return m
+    ? {
+        largeur_trace_px: Math.round(m.largeurPx),
+        largeur_trace_dixiemes_mm: Math.round(largeurTraceMm(m) * 10),
+        mm_par_s_milliemes: Math.round(m.mmParS * 1000),
+      }
+    : { largeur_trace_px: null, largeur_trace_dixiemes_mm: null, mm_par_s_milliemes: null };
+}
+
 export class Application {
   readonly #racine: HTMLElement;
   #calibration: Calibration | null = null;
@@ -152,7 +177,7 @@ export class Application {
   #validationEnCours = false;
   /** Numéro du dernier affichage demandé : un affichage dépassé est abandonné. */
   #jeton = 0;
-  #largeur = { largeur: window.innerWidth, etroite: false };
+  readonly #bandeauLargeur: BandeauLargeur;
   #derniereActivite = performance.now();
   #verrouillageMin = VERROUILLAGE_MIN_DEFAUT;
   #verrouille = false;
@@ -164,11 +189,11 @@ export class Application {
   /** Présentation en cours : clé de son temps actif sauvegardé, et nombre de sessions. */
   #cleChrono: number | null = null;
   #nSessions = 1;
-  /** Base de temps du tracé affiché (mm/s), ou null : pour le bandeau de largeur. */
-  surBaseDeTemps: ((mmParS: number | null) => void) | null = null;
 
   constructor(racine: HTMLElement) {
     this.#racine = racine;
+    this.#bandeauLargeur = bandeauLargeur((e, m) => this.#evenementBandeau(e, m));
+    document.body.prepend(this.#bandeauLargeur.racine);
     window.addEventListener("keydown", (e) => this.#touche(e), { capture: true });
     for (const t of ["keydown", "pointerdown", "pointermove", "wheel"] as const) {
       window.addEventListener(
@@ -208,30 +233,58 @@ export class Application {
     );
   }
 
-  /** Rappel de surveillerLargeur : consigné dès qu'un journal est ouvert. */
-  largeurFenetre(largeur: number, etroite: boolean): void {
-    this.#largeur = { largeur, etroite };
-    this.#consigner("fenetre_etroite", { largeur_px: Math.round(largeur), etroite, ...this.#mesureTrace() });
+  /** Bandeau de largeur : apparition, disparition et fermeture, consignées. */
+  #evenementBandeau(e: EvenementBandeau, m: MesureTrace | null): void {
+    this.#consigner("bandeau_largeur", {
+      evenement: e,
+      largeur_fenetre_px: Math.round(window.innerWidth),
+      page_s: m?.pageS ?? null,
+      ...detailsMesure(m),
+    });
   }
 
-  /** Largeur du tracé (px) et base de temps (millièmes de mm/s) : null hors de la lecture. */
-  #mesureTrace(): { largeur_trace_px: number | null; mm_par_s_milliemes: number | null } {
+  /** Largeur du tracé (px et dixièmes de mm) et base de temps (millièmes de mm/s) : null hors de la lecture. */
+  #mesureTrace(): DetailsMesure {
     const ecran = this.#ecran;
-    const m = ecran && this.#racine.contains(ecran.racine) ? ecran.mesureTrace : null;
-    return m
-      ? { largeur_trace_px: Math.round(m.largeurPx), mm_par_s_milliemes: Math.round(m.mmParS * 1000) }
-      : { largeur_trace_px: null, mm_par_s_milliemes: null };
+    return detailsMesure(ecran && this.#racine.contains(ecran.racine) ? ecran.mesureTrace : null);
   }
 
-  /** Rappel de surveillerZoom. */
+  /**
+   * Rappel de surveillerZoom : la calibration ne vaut plus. En cours de lecture, elle est
+   * redemandée tout de suite, puis la lecture reprend à la même page ; ailleurs, elle le
+   * sera avant le prochain affichage d'un segment.
+   */
   zoomModifie(dpr: number): void {
     this.#consigner("zoom_modifie", { device_pixel_ratio_milliemes: Math.round(dpr * 1000) });
+    const ecran = this.#ecran;
+    if (!this.#paquet || this.#verrouille || !ecran || !this.#racine.contains(ecran.racine)) return;
+    if (this.#calibrationValable()) return;
+    const reprise = { debutS: ecran.debutS, pagesVues: ecran.pagesVues, enPause: ecran.enPause };
+    this.#chrono.pause();
+    this.#sauverChrono();
+    this.#jeton++;
+    this.#liberer();
+    this.#recalibrer(() => void this.#presenter(reprise));
+  }
+
+  /** Écran de calibration (zoom changé), puis `ensuite`. */
+  #recalibrer(ensuite: () => void): void {
+    this.#afficher(
+      ecranCalibration(
+        this.#calibration,
+        (c) => {
+          this.#enregistrerCalibration(c);
+          ensuite();
+        },
+        "Le zoom du navigateur a changé : refaites la calibration avant de continuer la lecture.",
+      ),
+    );
   }
 
   #afficher(...noeuds: Node[]): void {
     this.#racine.replaceChildren(...this.#avertissements, ...noeuds);
     const ecran = this.#ecran;
-    this.surBaseDeTemps?.(ecran && noeuds.includes(ecran.racine) ? (ecran.mesureTrace?.mmParS ?? null) : null);
+    this.#bandeauLargeur.maj(ecran && noeuds.includes(ecran.racine) ? ecran.mesureTrace : null);
   }
 
   #consigner(type: TypeEntree, details: Record<string, unknown>): void {
@@ -404,7 +457,8 @@ export class Application {
         ),
       );
     }
-    if (this.#largeur.etroite) this.largeurFenetre(this.#largeur.largeur, true);
+    this.#bandeauLargeur.fixerSeuil(this.#config?.largeur_trace_min_mm ?? LARGEUR_TRACE_MIN_MM_DEFAUT);
+    this.#bandeauLargeur.reinitialiser();
     void (this.#sha as Promise<string>).then(
       (sha256_paquet) => this.#consigner("empreinte_paquet", { sha256_paquet, taille_octets: fichier.size }),
       () => this.#erreurStockage(),
@@ -550,6 +604,11 @@ export class Application {
       this.#auRevoir();
       return;
     }
+    // Zoom changé depuis la calibration : aucune lecture avant de l'avoir refaite.
+    if (!this.#calibrationValable()) {
+      this.#recalibrer(() => void this.#presenter(reprise));
+      return;
+    }
     const segment = await (this.#paquet as Paquet).lireSegment(l.store_id);
     if (jeton !== this.#jeton) {
       segment.effacer();
@@ -575,7 +634,7 @@ export class Application {
       panneau: panneau.racine,
       surReprendre: () => this.#pause(false),
       surEvenement: (e) => this.#evenement(l.rang, e),
-      surBaseDeTemps: (mm) => this.surBaseDeTemps?.(mm),
+      surMesureTrace: (m) => this.#bandeauLargeur.maj(m),
       actionsEntete: [exporter],
       ...(reprise ? { reprise } : {}),
     });

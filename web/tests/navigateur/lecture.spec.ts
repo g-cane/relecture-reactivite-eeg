@@ -87,17 +87,19 @@ test("navigation et réglages à la souris", async ({ page }) => {
   await expect(page.locator(".bouton-page")).toHaveText("30 s");
 });
 
-test.describe("fenêtre étroite", () => {
+test.describe("zone de tracé étroite", () => {
   test.use({ viewport: { width: 1200, height: 800 } });
-  test("un avertissement non bloquant s'affiche sous 1600 px", async ({ page }) => {
+  test("un avertissement non bloquant s'affiche sous 300 mm de tracé, pas au-delà", async ({ page }) => {
     await ouvrirDemo(page);
     const bandeau = page.locator(".bandeau-largeur");
     await expect(bandeau).toBeVisible();
-    await expect(bandeau).toContainText("Fenêtre étroite : agrandissez-la ou passez en plein écran (F11).");
-    await expect(bandeau).toContainText(/Base de temps actuelle : \d+,\d mm\/s\./);
-    await page.setViewportSize({ width: 1599, height: 800 });
-    await expect(bandeau).toBeVisible();
-    await page.setViewportSize({ width: 1600, height: 800 });
+    await expect(bandeau).toContainText(/^Zone de tracé étroite \(\d+,\d cm\) : en page de 20 s, la base de temps est de \d+,\d mm\/s\./);
+    // Non bloquant : la lecture continue.
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("o");
+    await expect(page.locator(".cotation .choix", { hasText: "Oui" }).first()).toHaveAttribute("aria-pressed", "true");
+    // Calibration proposée (96 px par pouce) : à 1920 px, le tracé dépasse 300 mm.
+    await page.setViewportSize({ width: 1920, height: 800 });
     await expect(bandeau).toBeHidden();
   });
 });

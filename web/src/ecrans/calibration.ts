@@ -9,11 +9,24 @@ import {
   LARGEUR_CARTE_MM,
 } from "../signal/calibration";
 
+/**
+ * Largeur de départ du rectangle (px CSS) : celle de la calibration précédente, ramenée
+ * au zoom actuel (les px CSS par mm varient comme 1 / devicePixelRatio), sinon la
+ * valeur nominale.
+ */
+export function largeurDepart(precedente: Calibration | null, devicePixelRatio: number): number {
+  const brute = precedente
+    ? (precedente.largeurCartePx * precedente.devicePixelRatio) / devicePixelRatio
+    : LARGEUR_CARTE_MM * PX_PAR_MM_NOMINAL;
+  return Math.min(LARGEUR_CARTE_MAX_PX, Math.max(LARGEUR_CARTE_MIN_PX, Math.round(brute * 2) / 2));
+}
+
 export function ecranCalibration(
   precedente: Calibration | null,
   surValide: (c: Calibration) => void,
+  motif?: string,
 ): HTMLElement {
-  let largeur = precedente?.largeurCartePx ?? Math.round(LARGEUR_CARTE_MM * PX_PAR_MM_NOMINAL * 2) / 2;
+  let largeur = largeurDepart(precedente, window.devicePixelRatio || 1);
   const carte = el("div", { class: "carte", "aria-label": "Rectangle à ajuster" });
   const curseur = el("input", {
     type: "range",
@@ -49,12 +62,13 @@ export function ecranCalibration(
     "section",
     { class: "calibration" },
     el("h1", {}, "Calibration de l'écran"),
+    ...(motif ? [el("p", { class: "motif-calibration", role: "alert" }, motif)] : []),
     el(
       "p",
       {},
-      "Vérifiez d'abord que le zoom du navigateur est à 100 % (Ctrl+0). Posez une carte " +
-        "bancaire contre l'écran, puis ajustez le rectangle pour qu'il ait exactement sa " +
-        "largeur (85,60 mm).",
+      "Le zoom du navigateur est libre, mais l'outil fait refaire la calibration à chaque " +
+        "changement de zoom. Posez une carte bancaire contre l'écran, puis ajustez le " +
+        "rectangle pour qu'il ait exactement sa largeur (85,60 mm).",
     ),
     carte,
     el("div", { class: "reglage" }, moins, curseur, plus, valeur),

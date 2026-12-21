@@ -43,6 +43,14 @@ test.describe("captures", () => {
     });
   });
 
+  test.describe("portable de 14 pouces à 150 %", () => {
+    test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1.5 });
+    test("bandeau de zone de tracé étroite", async ({ page }) => {
+      await ouvrirDemo(page, undefined, undefined, undefined, 365.5);
+      await page.screenshot({ path: join(dossier, "f_bandeau_largeur_1280_dpr1,5.png") });
+    });
+  });
+
   test.describe("filtres 1920 × 1080", () => {
     test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 });
     test("bouton des filtres, menu ouvert puis réglage modifié", async ({ page }) => {

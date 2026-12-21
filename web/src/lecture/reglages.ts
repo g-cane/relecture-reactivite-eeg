@@ -14,6 +14,8 @@ export interface ConfigLecture {
   page_s: { defaut: number; alternatives: number[] };
   sensibilite_uV_par_mm: { defaut: number; paliers: number[]; ecg_defaut: number };
   filtres: { passe_haut_Hz: number; passe_bas_Hz: number; coupe_bande_Hz: number | null };
+  /** Largeur physique minimale du tracé (mm) sous laquelle un bandeau avertit ; absente des anciens paquets. */
+  largeur_trace_min_mm?: number;
 }
 
 export function lireConfigLecture(c: Record<string, unknown>): ConfigLecture {
