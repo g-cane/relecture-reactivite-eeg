@@ -197,6 +197,19 @@ def test_suivi_progression(etude, tmp_path, capsys):
         assert mot not in page.lower()
     out = capsys.readouterr().out
     assert "L1 phase 1" in out and ", terminé" in out
+    # Fenêtre affichée : dans les exports simulés, seuls les rangs multiples de 3 sont
+    # validés après une seule page de 10 s (5 s après le marqueur).
+    assert "Fenêtre affichée" in page
+    lu = {x.lecteur: x for x in regrouper(charger([d["exports"] / "L1_1"]))[0]}["L1"]
+    etude_l1 = [r for r in lu.reponses if not r["entrainement"]]
+    brefs = [r for r in etude_l1 if r["rang"] % 3 == 0]
+    assert brefs and all(r["vu_apres_s"] == 5.0 for r in brefs)
+    assert all(r["vu_apres_s"] == 40.0 for r in etude_l1 if r["rang"] % 3 != 0)
+    n, nb = len(etude_l1), len(brefs)
+    assert f"{n - nb}/{n} réponse(s) avec ≥ 39 s après le marqueur ; {nb} validée(s)" in out
+    for r in brefs:
+        assert f"bloc {r['bloc']}, rang {r['rang']} : 5 s après, 5 s avant" in out
+        assert f"bloc {r['bloc']}, rang {r['rang']} : 5 s après" in page
 
 
 def test_suivi_signale_une_alteration(etude, tmp_path, capsys):
@@ -374,6 +387,13 @@ def test_levee_complete(etude, tmp_path, capsys):
     }
     assert list(long.columns[:4]) == ["lecteur", "presentation_id", "store_id", "rang"]
     assert {"t_affichage_ms", "duree_active_ms", "categorie", "segment_id"} <= set(long.columns)
+    for lecteur in ("L1", "L2"):
+        x = long[long["lecteur"] == lecteur]
+        bref = x["rang"].astype(int) % 3 == 0
+        assert (x.loc[bref, "vu_apres_s"] == "5.0").all()
+        assert (x.loc[~bref, "vu_apres_s"] == "40.0").all()
+        assert (x["vu_avant_s"] == "5.0").all() and (x["n_sessions"] == "1").all()
+    assert {"l1_vu_avant_s", "l1_vu_apres_s", "l2_vu_apres_s", "l2_n_sessions"} <= set(r.columns)
     lc = long[long["lecteur"] == "CONS"]
     assert set(lc["segment_id"]) == sc["discordants"] and (lc["reponse"] == "oui").all()
     assert (lc["categorie"] != "").all() and (lc["doublon_de"] == "").all()
@@ -442,7 +462,7 @@ def test_lectures_regroupees(etude, tmp_path):
 
 
 def test_scripts_lancables_en_ligne_de_commande():
-    for script in ("suivi.py", "discordances.py", "lever_aveugle.py"):
+    for script in ("suivi.py", "discordances.py", "lever_aveugle.py", "portion.py"):
         r = subprocess.run(
             [sys.executable, str(RACINE_DEPOT / "suivi" / script), "--help"],
             cwd=RACINE_DEPOT,

@@ -2,7 +2,8 @@
 
 Signaux simulés (aucune donnée réelle) : activité de fond en 1/f, rythmes δ–θ, α
 postérieur fluctuant, β frontal, secteur à 50 Hz, clignements, artefact musculaire,
-ECG. Certains segments montrent une modification du fond après le marqueur. Le
+ECG. Certains segments montrent une modification du fond qui commence peu après le
+marqueur (t = 0, début de la stimulation), avec une latence propre à chaque scénario. Le
 paquet contient un bloc d'entraînement (bloc 0) et deux blocs courts.
 
 Usage : python outils/generer_paquet_demo.py <dossier> [--mot-de-passe XXXX-XXXX-XXXX-XXXX]
@@ -43,9 +44,13 @@ POIDS_ALPHA = np.array([0.15, 0.15, 0.45, 0.5, 0.5, 0.45, 1.0, 1.0])
 POIDS_BETA = np.array([1.0, 1.0, 0.5, 0.7, 0.7, 0.5, 0.3, 0.3])
 
 
+#: Durée (s) de la modification simulée, à partir de sa latence.
+DUREE_EFFET_S = 14.0
+
+
 @dataclass(frozen=True)
 class Scenario:
-    duree_stim_s: float
+    latence_s: float  # début de la modification (ou de l'artefact musculaire) après t = 0
     ecg: bool
     effet: str  # "aucun", "attenuation", "ralentissement"
     clignements: bool = False
@@ -53,14 +58,14 @@ class Scenario:
 
 
 SCENARIOS = (
-    Scenario(3.0, True, "attenuation"),
-    Scenario(0.0, True, "aucun", clignements=True),
-    Scenario(2.0, True, "attenuation", clignements=True),
-    Scenario(0.0, False, "aucun"),
-    Scenario(5.0, True, "ralentissement"),
-    Scenario(1.5, True, "aucun", muscle=True),
-    Scenario(0.0, True, "aucun"),
-    Scenario(4.0, True, "attenuation"),
+    Scenario(0.8, True, "attenuation"),
+    Scenario(1.0, True, "aucun", clignements=True),
+    Scenario(0.5, True, "attenuation", clignements=True),
+    Scenario(1.0, False, "aucun"),
+    Scenario(1.2, True, "ralentissement"),
+    Scenario(0.7, True, "aucun", muscle=True),
+    Scenario(1.0, True, "aucun"),
+    Scenario(1.5, True, "attenuation"),
 )
 BLOCS = (0, 0, 1, 1, 1, 2, 2, 2)
 
@@ -104,13 +109,21 @@ def _ecg(rng: np.random.Generator, n: int) -> tuple[np.ndarray, np.ndarray]:
     return x, qrs
 
 
+def rampe_effet(t: np.ndarray, latence_s: float) -> np.ndarray:
+    """Modulation de 0 à 1 : nulle avant ``latence_s``, montée d'une seconde, puis
+    plateau jusqu'à ``latence_s + DUREE_EFFET_S`` et descente d'une seconde. Lissage
+    causal : rien ne change avant la latence."""
+    actif = ((t >= latence_s) & (t < latence_s + DUREE_EFFET_S)).astype(float)
+    noyau = np.hanning(int(FS))
+    return np.convolve(actif, noyau / noyau.sum(), "full")[: t.size]
+
+
 def simuler(rng: np.random.Generator, s: Scenario, n: int, i_t0: int) -> np.ndarray:
-    """Signaux en µV, (8 ou 9) × n, référence commune."""
+    """Signaux en µV, (8 ou 9) × n, référence commune. Les tirages aléatoires ne
+    dépendent ni de l'effet ni de l'artefact musculaire : à graine égale, seul ce
+    qu'ils ajoutent change."""
     t = (np.arange(n) - i_t0) / FS
-    apres = (t >= s.duree_stim_s) & (t < s.duree_stim_s + 14)
-    rampe = np.convolve(
-        apres.astype(float), np.hanning(int(FS)) / np.hanning(int(FS)).sum(), "same"
-    )
+    rampe = rampe_effet(t, s.latence_s)
 
     fond = 9 * _bruit_rose(rng, n, 8) + 6 * _bruit_rose(rng, n, 1)
     theta = 9 * _bande(rng, n, 8, 3, 7) + 6 * _bande(rng, n, 1, 3, 7)
@@ -131,9 +144,10 @@ def simuler(rng: np.random.Generator, s: Scenario, n: int, i_t0: int) -> np.ndar
             onde = 140 * np.exp(-0.5 * ((t - tc) / 0.12) ** 2)
             x[0] += onde
             x[1] += 0.9 * onde
+    muscle = 18 * _bande(rng, n, 2, 25, 70)
     if s.muscle:
-        fenetre = (t > s.duree_stim_s + 1) & (t < s.duree_stim_s + 7)
-        x[[2, 5]] += 18 * _bande(rng, n, 2, 25, 70) * fenetre
+        fenetre = (t >= s.latence_s) & (t < s.latence_s + 6)
+        x[[2, 5]] += muscle * fenetre
     if s.ecg:
         ecg, qrs = _ecg(rng, n)
         x[[2, 5]] += 4 * qrs

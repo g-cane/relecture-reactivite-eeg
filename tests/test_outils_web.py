@@ -14,7 +14,7 @@ from outils import generer_paquet_demo as gpd
 from outils import generer_references_filtres as grf
 from preparation import construire_paquets as cp
 from preparation import relec
-from preparation.config import RACINE_DEPOT, charger_lecture
+from preparation.config import RACINE_DEPOT, charger_lecture, fenetre_echantillons
 
 
 def test_filtres_sos_a_jour():
@@ -111,3 +111,26 @@ def test_paquet_dents_de_scie(tmp_path):
         assert np.all(np.diff(t3[i0 : i0 + 256]) > 0)  # rampe croissante sur 1 s
         assert t3[i0 + 256] == pytest.approx(0, abs=0.1)  # chute suivante à t = 1 s
         assert not np.any(t3[: i0 - 256])  # rien avant −1 s
+
+
+@pytest.mark.parametrize("k", range(len(gpd.SCENARIOS)))
+def test_demo_modification_commence_apres_le_marqueur(k):
+    """Sur le signal simulé, la modification (effet ou artefact musculaire) commence
+    entre 0 et 2 s après le marqueur (échantillon i_t0) : à graine égale, le scénario
+    et sa version sans modification sont identiques avant, et diffèrent ensuite."""
+    from dataclasses import replace
+
+    s = gpd.SCENARIOS[k]
+    assert 0.5 <= s.latence_s <= 1.5
+    lecture = charger_lecture()
+    i_t0, apres = fenetre_echantillons(lecture)
+    n = i_t0 + apres
+    x = gpd.simuler(np.random.default_rng(k), s, n, i_t0)
+    neutre = gpd.simuler(np.random.default_rng(k), replace(s, effet="aucun", muscle=False), n, i_t0)
+    differe = np.flatnonzero(np.any(np.abs(x - neutre) > 1e-9, axis=0))
+    if s.effet == "aucun" and not s.muscle:
+        assert differe.size == 0
+        return
+    assert differe.size > 0
+    assert i_t0 <= differe[0] <= i_t0 + 2 * round(gpd.FS)
+    assert differe[0] >= i_t0 + round(0.5 * gpd.FS)  # latence d'au moins 0,5 s

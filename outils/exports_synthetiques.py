@@ -62,6 +62,7 @@ def reponse(ligne: dict, lecteur: str, phase: int, sha: str, rep: str, t: int) -
         "t_affichage_ms": t - 20_000,
         "t_validation_ms": t,
         "duree_active_ms": 20_000 + 1000 * (ligne["rang"] % 5),
+        "n_sessions": 1,
         "n_pages_vues": 3,
         "longueur_page_finale": 10,
         "sensibilite_finale": 10,
@@ -77,9 +78,12 @@ def simuler_lecture(
     mot_de_passe: str,
     reponse_de: Callable[[dict], str],
     jusqu_au_rang: int | None = None,
+    parcourir: Callable[[dict], bool] = lambda ligne: ligne["rang"] % 3 != 0,
 ) -> list[dict]:
     """Exports cumulatifs (un par fin de bloc, plus un dernier si la lecture s'arrête
-    en cours de bloc). ``reponse_de`` reçoit la ligne du plan."""
+    en cours de bloc). ``reponse_de`` reçoit la ligne du plan ; ``parcourir`` dit si
+    le lecteur parcourt toute la fenêtre après le marqueur (sinon, une seule page de
+    10 s centrée sur le marqueur)."""
     p = relec.ouvrir_paquet(chemin_paquet, mot_de_passe)
     idx = p.index
     lecteur, phase, plan = idx["lecteur"], idx["phase"], idx["plan"]
@@ -125,8 +129,17 @@ def simuler_lecture(
                 "rang": ligne["rang"],
                 "bloc": ligne["bloc"],
                 "presentation_id": ligne["presentation_id"],
+                "debut_ms": -5000,
+                "page_s": 10,
             },
         )
+        if parcourir(ligne):
+            # Pages de 10 s jusqu'à la fin de la fenêtre.
+            for debut in (5000, 15000, 25000, 30000):
+                j.ajouter(
+                    "navigation",
+                    {"rang": ligne["rang"], "action": "page_suivante", "debut_ms": debut},
+                )
         r = reponse(ligne, lecteur, phase, sha, reponse_de(ligne), j.t + 1500)
         j.ajouter("validation", {"reponse": r})
         suivante = plan[i + 1] if i + 1 < len(plan) else None

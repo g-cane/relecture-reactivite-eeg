@@ -1,7 +1,7 @@
 {
   "name": "relecture-reactivite-eeg-web",
   "private": true,
-  "version": "1.0.0-rc2",
+  "version": "1.0.0-rc3",
   "description": "Application web de relecture à l'aveugle de la réactivité EEG (statique, hors ligne)",
   "type": "module",
   "scripts": {

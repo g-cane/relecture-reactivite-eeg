@@ -341,19 +341,20 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
 
 ### 6.7 Enregistrement, traçabilité et progression
 
-- **Stockage local** dans IndexedDB, dans une base propre à chaque lecteur et à chaque paquet (`relecture_<code>_<id_paquet>`), avec trois magasins : `journal`, `reponses` et `meta`. Le signal n'y est **jamais** stocké. L'application demande `navigator.storage.persist()` pour que le navigateur n'efface pas la base ; la réponse est consignée. Un paquet ne s'ouvre que dans un seul onglet à la fois.
+- **Stockage local** dans IndexedDB, dans une base propre à chaque lecteur et à chaque paquet (`relecture_<code>_<id_paquet>`), avec trois magasins : `journal`, `reponses` et `meta`. Le signal n'y est **jamais** stocké. L'application demande `navigator.storage.persist()` pour que le navigateur n'efface pas la base, à l'ouverture puis à chaque fin de bloc. L'état est consigné (entrée `stockage`) à la première réponse de la session, puis seulement s'il change. Tant qu'il est refusé, un bandeau non bloquant s'affiche : « Votre navigateur peut effacer vos réponses : exportez à chaque fin de bloc. Chrome ou Edge recommandés. » Un paquet ne s'ouvre que dans un seul onglet à la fois.
 - **Ce qui est stocké**
-  - **Profil** et **calibration** (magasin `meta`), recopiés depuis la base du lecteur (§ 6.1).
+  - **Profil** et **calibration** (magasin `meta`), recopiés depuis la base du lecteur (§ 6.1). Le magasin `meta` garde aussi, hors du journal, le temps actif de la présentation en cours (`chrono`), sauvegardé toutes les 5 s et quand la page est masquée ou fermée.
   - **Réponses**, une par présentation, **toutes en entiers** (aucun nombre à virgule) :
     - identification : `lecteur, phase, bloc, rang, presentation_id, store_id, entrainement` ;
     - réponse et types : `reponse (oui/non/ininterpretable), type_acceleration, type_ralentissement, type_sirpids, type_autre, autre_texte, artefact` ;
-    - temps : `t_affichage_ms` et `t_validation_ms` (ms depuis l'époque Unix), `duree_active_ms`, sans les inactivités de plus de 3 min ;
+    - temps : `t_affichage_ms` et `t_validation_ms` (ms depuis l'époque Unix), `duree_active_ms`, sans les inactivités de plus de 3 min, cumulée sur toutes les sessions où la présentation a été affichée depuis sa dernière validation ou réouverture, et `n_sessions`, le nombre de ces sessions ;
     - lecture et réglages : `n_pages_vues, longueur_page_finale` (s), `sensibilite_finale` (µV/mm), `filtres_finaux` = `{passe_haut_mHz, passe_bas_mHz, coupe_bande}`, `rouverte` ;
     - traçabilité : `version_app, sha256_paquet`.
   - **Journal en ajout seul** : chaque action est consignée (ouverture, empreinte du paquet, calibration, affichage d'une présentation, navigation, changement de sensibilité, de filtre ou de page, validation, réouverture, pause et reprise, fin de bloc, export, import, fenêtre étroite, zoom modifié, version différente, verrouillage, quitter).
     - Entrée : `{n, session, horodatage_ms, t_mono_ms, type, details, empreinte_precedente, empreinte}`. `session` est un identifiant aléatoire tiré à chaque ouverture ; `t_mono_ms` vient de `performance.now()`.
     - `empreinte` = SHA-256 (hexadécimal) du **JSON canonique** de l'entrée privée de son champ `empreinte` ; la première entrée a pour `empreinte_precedente` 64 zéros. C'est une **chaîne d'empreintes** : toute modification après coup devient détectable.
     - JSON canonique, identique dans l'application et en Python : `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")`. Clés en lettres ASCII, chiffres et `_` ; nombres entiers seulement.
+    - Pages affichées : `affichage` porte `rang, bloc, presentation_id, debut_ms, page_s` ; `navigation` porte `rang, action, debut_ms` ; `longueur_page` porte `rang, page_s, debut_ms`. `debut_ms` est le début de la page affichée (ms, relatif au marqueur), après recentrage ou bornage. Ces champs suffisent à reconstituer les portions affichées sans réimplémenter les règles de navigation. `debut_ms` d'`affichage` et de `longueur_page`, et `page_s` d'`affichage`, existent depuis la version 1.0.0-rc3 : pour les journaux plus anciens, `suivi/portion.py` revient aux règles de navigation.
     - La chaîne s'ouvre, à chaque session, par une entrée `ouverture` : `lecteur, id_paquet, version_app, commit_app`. Le `sha256_paquet`, calculé en flux (tranches de 4 Mo, dans un Web Worker), est consigné dans une entrée `empreinte_paquet` dès qu'il est connu.
     - **Les réponses se reconstruisent à partir du seul journal** : chaque entrée `validation` contient la réponse complète, et chaque `reouverture` (Ctrl+Z) son rang. La réponse en vigueur est la dernière validation du rang, sauf si une réouverture l'a suivie.
 - **Sauvegarde** après chaque validation : la réponse et son entrée de journal s'écrivent dans la même transaction.
@@ -381,7 +382,9 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
   - le temps médian par segment ;
   - la répartition des réponses, **sans levée d'aveugle** ;
   - la part d'artefacts ;
-  - le contrôle d'intégrité : la chaîne est valide, et chaque export prolonge bien le précédent.
+  - le contrôle d'intégrité : la chaîne est valide, et chaque export prolonge bien le précédent ;
+  - la portion de la fenêtre réellement affichée (`suivi/portion.py`) : la part des réponses dont au moins 39 s des 40 s qui suivent le marqueur ont été affichées, et la liste des réponses validées avec moins de 30 s affichées après le marqueur (bloc, rang). Rien n'impose une durée minimale de lecture dans l'application.
+- **`portion.py`** calcule, pour chaque réponse, `vu_avant_s` et `vu_apres_s` : les secondes de [−40 ; 0[ et de [0 ; 40] affichées au moins une fois, sur toutes les sessions (union des pages lues dans le journal). Pour les entrées sans `debut_ms`, il applique les règles de navigation : page par défaut à chaque session, longueur de page gardée d'un segment à l'autre, page centrée sur t = 0 à l'affichage, centre gardé au changement de longueur, bornage. `python suivi/portion.py <export.json> [--regles]` les affiche par rang.
 - **`discordances.py`** lit les exports de L1 et L2 d'une phase et retient les segments uniques dont les **premières** présentations divergent (oui/non, oui/ininterprétable, non/ininterprétable). Il en tire `paquet_CONS_phaseX.relec`, à partir du cache des signaux, dans un nouvel ordre et avec de nouveaux identifiants. Il n'utilise pas la clé.
   - Les exports sont reconnus par le SHA-256 de leur paquet, tel qu'engagé dans `engagements/phaseX.json`. Ils doivent être intègres (chaîne, rejeu, chaque export prolongeant le précédent) et complets ; sinon, refus.
   - La correspondance entre présentations et segments vient du cache. La première présentation d'un segment est, pour chaque lecteur, celle qu'il a lue en premier. En phase 2, les segments déjà présents en phase 1 sont écartés.
@@ -389,7 +392,7 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
 - **`lever_aveugle.py`**
   1. Il refuse de tourner tant que L1, L2 et CONS ne sont pas complets, sauf avec `--partiel`, ce qui est consigné.
   2. Il vérifie les chaînes d'empreintes (même avec `--partiel`) et écrit le SHA-256 de chaque export final, son empreinte de tête et celle de chaque paquet dans `engagements/verrou_phaseX.json`, puis s'arrête. Ce fichier doit être committé **avant** la fusion : relancé, le script vérifie qu'il est committé à l'identique et qu'il correspond toujours aux exports, sinon il refuse.
-  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation de la clé, avec les réponses de L1 et de L2), `releve_long_phaseX.csv` (une ligne par lecteur, L1, L2 et CONS, et par présentation : `lecteur, presentation_id, store_id`, réponse, types, artefact, temps, puis les colonnes de la clé, celles du segment pour une présentation du consensus) et `consensus_phaseX.csv` (une ligne par segment unique : L1 et L2 à la première présentation, CONS, réponse finale et son origine : accord, consensus ou manquante). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
+  3. Il fusionne les exports et la clé, et écrit `releve_phaseX.csv` (une ligne par présentation de la clé, avec les réponses de L1 et de L2, dont `vu_avant_s` et `vu_apres_s`), `releve_long_phaseX.csv` (une ligne par lecteur, L1, L2 et CONS, et par présentation : `lecteur, presentation_id, store_id`, réponse, types, artefact, temps, `n_sessions`, `vu_avant_s`, `vu_apres_s`, puis les colonnes de la clé, celles du segment pour une présentation du consensus) et `consensus_phaseX.csv` (une ligne par segment unique : L1 et L2 à la première présentation, CONS, réponse finale et son origine : accord, consensus ou manquante). La réponse finale est la réponse commune si L1 = L2, et la réponse CONS sinon.
   4. Il ne fait aucune statistique au-delà des effectifs.
 
   Ses sorties vont dans `relecture_secret\`, jamais dans le dépôt.
@@ -403,7 +406,7 @@ relecture-reactivite-eeg/
   CAHIER_DES_CHARGES.md      CLAUDE.md      README.md
   .gitignore                 config_local.exemple.yaml
   preparation/               # preparer_segments.py, format_relec.py, generer_base_synthetique.py
-  suivi/                     # suivi.py, discordances.py, lever_aveugle.py
+  suivi/                     # suivi.py, discordances.py, lever_aveugle.py, portion.py, chaine.py, exports.py
   web/                       # application (TypeScript + Vite), montages.json, filtres_sos.json
   tests/                     # pytest et Playwright ; données synthétiques générées à la volée
   engagements/               # empreintes SHA-256 seulement
@@ -489,11 +492,11 @@ Claude Code s'arrête à la fin de chaque jalon pour faire valider.
 
 ---
 
-## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 17/12/2026)
+## Annexe A : consignes aux relecteurs (affichées dans l'application ; texte validé le 21/12/2026)
 
 - **Ce que vous voyez.** Chaque segment est centré soit sur une stimulation (appel du prénom, claquement de mains ou stimulation nociceptive), soit sur un **instant sans stimulation**. Vous ne savez ni lequel, ni le type. Ne cherchez pas à le deviner : jugez le tracé.
 - **Réactivité** (terminologie ACNS 2021) : une modification de l'activité **cérébrale** de fond après la stimulation, en fréquence ou en amplitude, y compris une atténuation. Les artefacts seuls (muscle, mouvement, clignement) ne sont **pas** une réactivité : cochez « Artefact ».
-- **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui le suivent. Les montages longitudinal et transverse sont sur la même page.
+- **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui le suivent. Le marqueur indique le début de la stimulation, qui peut durer plusieurs secondes : une réponse peut apparaître pendant ou après elle. Parcourez les 80 s du segment avant de répondre. Les montages longitudinal et transverse sont sur la même page.
 - **Réponses** : *oui*, *non* ou *ininterprétable* (tracé trop artefacté ou de qualité insuffisante pour juger). Si le tracé est interprétable mais que vous hésitez, choisissez la réponse la plus probable.
 - **Types, si oui** (plusieurs possibles) :
   - *accélération du rythme de base* : apparition ou augmentation de rythmes plus rapides, ou diminution des ondes lentes, avec ou sans atténuation d'amplitude ;

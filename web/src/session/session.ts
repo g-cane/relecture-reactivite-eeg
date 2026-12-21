@@ -23,7 +23,8 @@ export function filtresEnregistres(f: ReglageFiltres): FiltresEnregistres {
 
 /**
  * Une réponse, avec les champs du § 6.7, toute en entiers : instants en ms depuis
- * l'époque Unix, durée active en ms, page en s, sensibilité en µV/mm.
+ * l'époque Unix, durée active en ms (cumulée sur toutes les sessions où la présentation
+ * a été affichée), page en s, sensibilité en µV/mm.
  */
 export interface ReponseEnregistree {
   lecteur: string;
@@ -43,6 +44,8 @@ export interface ReponseEnregistree {
   t_affichage_ms: number;
   t_validation_ms: number;
   duree_active_ms: number;
+  /** Sessions (ouvertures de l'application) pendant lesquelles la présentation a été affichée. */
+  n_sessions: number;
   n_pages_vues: number;
   longueur_page_finale: number;
   sensibilite_finale: number;
@@ -50,6 +53,19 @@ export interface ReponseEnregistree {
   rouverte: boolean;
   version_app: string;
   sha256_paquet: string;
+}
+
+/**
+ * Affichages de la présentation `rang` depuis sa dernière validation ou réouverture
+ * (tous, s'il n'y en a pas) : ceux de la lecture en cours, sur toutes les sessions.
+ */
+export function affichagesEnCours(entrees: readonly Entree[], rang: number): Entree[] {
+  let debut = 0;
+  entrees.forEach((e, i) => {
+    const r = e.type === "validation" ? (e.details.reponse as { rang?: number } | undefined)?.rang : e.details.rang;
+    if ((e.type === "validation" || e.type === "reouverture") && r === rang) debut = i + 1;
+  });
+  return entrees.slice(debut).filter((e) => e.type === "affichage" && e.details.rang === rang);
 }
 
 export interface Issue {

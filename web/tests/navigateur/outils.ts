@@ -82,3 +82,26 @@ export function journalStocke(page: Page): Promise<string[]> {
     return entrees.map((e) => e.type);
   });
 }
+
+/** Valeur `cle` du magasin meta de la base du paquet (IndexedDB), ou undefined. */
+export function metaStockee(page: Page, cle: string): Promise<unknown> {
+  return page.evaluate(async (cle) => {
+    const bases = await indexedDB.databases();
+    const nom = bases
+      .map((b) => b.name ?? "")
+      .find((n) => n.startsWith("relecture_") && !n.startsWith("relecture_lecteur_"));
+    if (!nom) return undefined;
+    const db = await new Promise<IDBDatabase>((ok, ko) => {
+      const r = indexedDB.open(nom);
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+    const v = await new Promise<unknown>((ok, ko) => {
+      const r = db.transaction("meta").objectStore("meta").get(cle);
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+    db.close();
+    return v;
+  }, cle);
+}

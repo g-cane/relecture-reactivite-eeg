@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Download, expect, type Page, test } from "@playwright/test";
 import { executerPython } from "../outils/paquet_interop";
-import { journalStocke, MOT_DE_PASSE_DEMO, premiereUtilisation, surveillerReseau } from "./outils";
+import { journalStocke, metaStockee, MOT_DE_PASSE_DEMO, premiereUtilisation, surveillerReseau } from "./outils";
 
 const FENETRE = { width: 1366, height: 768 };
 test.use({ viewport: FENETRE });
@@ -123,6 +123,10 @@ test("parcours complet : démo, deux blocs, verrouillage, reprise, import ; expo
 
   // 3. Bloc 1, segment 1 : ininterprétable avec artefact.
   await expect(position(page)).toHaveText("Phase 1 — bloc 1/2 — segment 1/3");
+  // Page de 30 s (centrée), page suivante (bornée à +10 s), retour à 10 s (même centre).
+  await page.keyboard.press("p");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("p");
   await coter(page, ["i", "t"]);
 
   // 4. Bloc 1, segment 2 : page suivante, sensibilité 7, oui + ralentissement, non validé…
@@ -172,6 +176,13 @@ test("parcours complet : démo, deux blocs, verrouillage, reprise, import ; expo
   await expect
     .poll(async () => (await journalStocke(page)).filter((t) => t === "validation").length)
     .toBe(6);
+  // 20 s de lecture active du rang 7 avant la fermeture : sauvegardées hors du journal.
+  await page.clock.fastForward("00:20");
+  await page.mouse.move(400, 300);
+  await page.clock.fastForward("00:06");
+  await expect
+    .poll(async () => ((await metaStockee(page, "chrono")) as { duree_ms?: number } | undefined)?.duree_ms ?? 0)
+    .toBeGreaterThanOrEqual(20_000);
   await page.reload();
 
   // 7. Reprise : paquet rouvert, mot de passe retapé, ni profil ni calibration ni consignes.
@@ -218,10 +229,37 @@ test("parcours complet : démo, deux blocs, verrouillage, reprise, import ; expo
   expect(r4.duree_active_ms as number).toBeLessThan(5 * 60_000);
   expect(final.reponses.find((r) => r.rang === 3)).toMatchObject({ reponse: "ininterpretable", artefact: true });
   expect(final.reponses.map((r) => r.rang)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  // Début de page des affichages et des changements de longueur (depuis 1.0.0-rc3).
+  const details = (rang: number, type: string) =>
+    final.journal.filter((e) => e.type === type && rangDe(e) === rang).map((e) => e.details);
+  expect(details(3, "affichage")).toEqual([expect.objectContaining({ debut_ms: -5000, page_s: 10 })]);
+  expect(details(3, "longueur_page")).toEqual([
+    { rang: 3, page_s: 30, debut_ms: -15000 },
+    { rang: 3, page_s: 10, debut_ms: 20000 },
+  ]);
+  expect(details(3, "navigation").map((d) => d.debut_ms)).toEqual([10000]);
+  expect(details(4, "affichage")).toEqual([expect.objectContaining({ debut_ms: -5000, page_s: 10 })]);
+  // Rang 7, affiché dans deux sessions : temps actif cumulé, deux sessions.
+  const affichages7 = final.journal.filter((e) => e.type === "affichage" && rangDe(e) === 7);
+  expect(new Set(affichages7.map((e) => e.session)).size).toBe(2);
+  const r7 = final.reponses.find((r) => r.rang === 7) as Record<string, unknown>;
+  expect(r7.n_sessions).toBe(2);
+  expect(r7.duree_active_ms as number).toBeGreaterThanOrEqual(20_000);
+  expect(final.reponses.filter((r) => r.rang !== 7).map((r) => r.n_sessions)).toEqual(Array(7).fill(1));
   const ouvertures = final.journal.filter((e) => e.type === "ouverture");
   expect(ouvertures).toHaveLength(2);
   expect(ouvertures[0]?.session).not.toBe(ouvertures[1]?.session);
   expect(types(final).filter((t) => t === "fin_bloc")).toHaveLength(3);
+
+  // Portion de la fenêtre affichée : la même, lue dans les nouveaux champs ou déduite
+  // des règles de navigation (anciens journaux).
+  const finalChemin = exports[3]?.chemin as string;
+  const vu = executerPython("suivi/portion.py", finalChemin);
+  const regles = executerPython("suivi/portion.py", finalChemin, "--regles");
+  expect(vu.stderr + regles.stderr).toBe("");
+  expect(vu.stdout).toContain("rang 3 : 15 s avant, 40 s après");
+  expect(vu.stdout).toContain("rang 4 : 5 s avant, 25 s après");
+  expect(regles.stdout).toBe(vu.stdout);
 
   // 8. Import d'une sauvegarde dans des navigateurs vierges.
   // a) Export de fin de bloc 1 : la lecture reprend au premier segment du bloc 2.
