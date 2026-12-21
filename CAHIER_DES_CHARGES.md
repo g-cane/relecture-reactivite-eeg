@@ -263,7 +263,7 @@ Il contient :
   - **consignes** (annexe A), à lire et à valider (case « J'ai lu et compris ces consignes ») ; l'empreinte SHA-256 du texte validé est consignée.
   - Profil, calibration et empreinte des consignes sont gardés dans une base propre au lecteur (`relecture_lecteur_<code>`, magasin `meta`) : ils ne sont pas redemandés pour un autre paquet du même lecteur dans le même navigateur. Ils sont recopiés dans la base du paquet et consignés dans son journal.
 - **Mode démo** : un bouton charge `paquet_demo.relec` (synthétique) depuis le site, pour essayer l'outil sans aucune donnée réelle. Le mot de passe de démonstration est affiché à l'écran, et l'utilisateur le tape. Ce paquet est généré à chaque construction du site et n'est jamais versionné.
-- **Fenêtre étroite** : sous 1280 px de large, un avertissement non bloquant s'affiche ; chaque passage sous ou au-dessus du seuil est consigné (`fenetre_etroite`, avec la largeur en px).
+- **Fenêtre étroite** : sous 1600 px de large, un bandeau non bloquant s'affiche : « Fenêtre étroite : agrandissez-la ou passez en plein écran (F11). Base de temps actuelle : X mm/s. » (la seconde phrase quand un tracé est affiché ; X suit la page et la largeur). Chaque passage sous ou au-dessus du seuil est consigné (`fenetre_etroite`, avec la largeur de la fenêtre `largeur_px`, la largeur du tracé `largeur_trace_px` et la base de temps `mm_par_s_milliemes`, nulles hors de l'écran de lecture). Le guide du relecteur demande une fenêtre maximisée, idéalement sur un écran de 1920 px de large.
 
 ### 6.2 Entraînement
 
@@ -281,7 +281,7 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
   - la négativité est vers le haut ;
   - les traces peuvent se chevaucher, sans écrêtage.
 - **Pages** :
-  - 10 s ou 30 s, avec un bouton « 10 s / 30 s » ou la touche `P` ; 10 s par défaut ;
+  - 10, 20 ou 30 s ; le bouton de la barre d'outils affiche la longueur en cours, et ce bouton ou la touche `P` passent de 10 à 20, puis 30, puis 10 s ; 20 s par défaut ; au changement de longueur, la page garde son centre, puis est bornée ;
   - à l'ouverture, la page est **centrée sur t = 0** ;
   - les flèches `←` et `→` passent à la page précédente ou suivante, `Maj` + flèche avance d'une demi-page, et `Origine` recentre la page ;
   - la navigation est bornée à [−40 s ; +40 s] autour du début de la stimulation, pour tous les segments (`fenetre_affichee_s`) ; la frise de position couvre le même intervalle, −40 s au bord gauche et +40 s au bord droit, le marqueur au milieu, avec un repère libellé toutes les 10 s (« −40 s »… « Stim »… « +40 s ») ; la barre de la page avance vers la droite avec « page suivante » et touche le bord gauche sur la première page, le bord droit sur la dernière ; un clic sur la frise ouvre la page qui contient l'instant visé.
@@ -291,12 +291,12 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
   - **10 µV/mm à l'ouverture**, avec la valeur en cours **affichée en permanence** (« Sensibilité : 10 µV/mm ») ;
   - modifiable par une liste déroulante, par des boutons `+` / `−` ou par `↑` / `↓`, avec les paliers 3, 5, 7, 10, 15, 20, 30, 50, 70 et 100 µV/mm ;
   - une barre d'échelle de 50 µV sur 1 s.
-- **Filtres**, réglables par un menu (bouton « Filtres ») :
+- **Filtres**, réglables par un menu. Le bouton qui l'ouvre, à côté de la sensibilité, affiche en permanence les filtres actifs (« Filtres : 0,5–70 Hz · 50 Hz ▾ » ; le coupe-bande n'y figure que s'il est actif) et se colore quand un réglage diffère des valeurs par défaut ; la touche `F` ouvre et ferme aussi le menu :
   - par défaut : passe-haut 0,5 Hz, passe-bas 70 Hz et coupe-bande 50 Hz actif ;
   - autres choix : passe-haut 0,16, 0,5, 1 ou 2 Hz ; passe-bas 15, 30, 35 ou 70 Hz ; coupe-bande actif ou non ;
   - mise en œuvre : Butterworth d'ordre 2, à phase nulle, appliqué à tout l'extrait de ±45 s. Le coupe-bande est un `iirnotch` de Q = 30.
   - Les **coefficients SOS** sont calculés une fois, en Python, pour 256 Hz et pour chaque réglage, puis rangés dans le code (`filtres_sos.json`, sans donnée patient). Le navigateur se contente de les appliquer, avec le même remplissage aux bords que `scipy.signal.sosfiltfilt`.
-- **Réglages qui suivent le lecteur** : sensibilité, filtres et longueur de page restent en place d'un segment à l'autre. Chaque changement est journalisé.
+- **Réglages qui suivent le lecteur** : sensibilité, filtres et longueur de page restent en place d'un segment à l'autre, sans retour automatique aux valeurs par défaut. Chaque changement est journalisé.
 - **Rendu** : Canvas 2D. Il doit tenir 30 s × 14 traces sans ralentissement.
 - **En-tête** : seulement « Phase x — bloc y/Y — segment n/N », plus une barre de progression.
 
@@ -312,7 +312,7 @@ Les segments d'entraînement passent dans la même interface, signalés comme te
 - `Ctrl+Z`, ou le bouton « Rouvrir la précédente », rouvre la **dernière** cotation validée, une seule fois. C'est journalisé.
 - `Échap` met en pause.
 - **Clavier français** :
-  - les raccourcis utilisent des lettres et des flèches, jamais les chiffres de la rangée du haut ;
+  - les raccourcis utilisent des lettres et des flèches, jamais les chiffres de la rangée du haut ; `P` (longueur de page) et `F` (menu des filtres) ne recouvrent aucun raccourci de cotation ;
   - ils sont lus par caractère (`KeyboardEvent.key`) et testés en AZERTY et en QWERTY ;
   - quand le champ de texte d'`Autre` a le focus, les lettres servent à écrire ;
   - les flèches, `Entrée` et l'espace n'agissent pas sur la page du navigateur (`preventDefault`).
@@ -348,13 +348,13 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
     - identification : `lecteur, phase, bloc, rang, presentation_id, store_id, entrainement` ;
     - réponse et types : `reponse (oui/non/ininterpretable), type_acceleration, type_ralentissement, type_sirpids, type_autre, autre_texte, artefact` ;
     - temps : `t_affichage_ms` et `t_validation_ms` (ms depuis l'époque Unix), `duree_active_ms`, sans les inactivités de plus de 3 min, cumulée sur toutes les sessions où la présentation a été affichée depuis sa dernière validation ou réouverture, et `n_sessions`, le nombre de ces sessions ;
-    - lecture et réglages : `n_pages_vues, longueur_page_finale` (s), `sensibilite_finale` (µV/mm), `filtres_finaux` = `{passe_haut_mHz, passe_bas_mHz, coupe_bande}`, `rouverte` ;
+    - lecture et réglages : `n_pages_vues, longueur_page_finale` (s), `mm_par_s_final_milliemes` (base de temps à la validation, en millièmes de mm/s ; les relevés de `lever_aveugle.py` la donnent en mm/s, colonne `mm_par_s_final`), `sensibilite_finale` (µV/mm), `filtres_finaux` = `{passe_haut_mHz, passe_bas_mHz, coupe_bande}`, `rouverte` ;
     - traçabilité : `version_app, sha256_paquet`.
   - **Journal en ajout seul** : chaque action est consignée (ouverture, empreinte du paquet, calibration, affichage d'une présentation, navigation, changement de sensibilité, de filtre ou de page, validation, réouverture, pause et reprise, fin de bloc, export, import, fenêtre étroite, zoom modifié, version différente, verrouillage, quitter).
     - Entrée : `{n, session, horodatage_ms, t_mono_ms, type, details, empreinte_precedente, empreinte}`. `session` est un identifiant aléatoire tiré à chaque ouverture ; `t_mono_ms` vient de `performance.now()`.
     - `empreinte` = SHA-256 (hexadécimal) du **JSON canonique** de l'entrée privée de son champ `empreinte` ; la première entrée a pour `empreinte_precedente` 64 zéros. C'est une **chaîne d'empreintes** : toute modification après coup devient détectable.
     - JSON canonique, identique dans l'application et en Python : `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")`. Clés en lettres ASCII, chiffres et `_` ; nombres entiers seulement.
-    - Pages affichées : `affichage` porte `rang, bloc, presentation_id, debut_ms, page_s` ; `navigation` porte `rang, action, debut_ms` ; `longueur_page` porte `rang, page_s, debut_ms`. `debut_ms` est le début de la page affichée (ms, relatif au marqueur), après recentrage ou bornage. Ces champs suffisent à reconstituer les portions affichées sans réimplémenter les règles de navigation. `debut_ms` d'`affichage` et de `longueur_page`, et `page_s` d'`affichage`, existent depuis la version 1.0.0-rc3 : pour les journaux plus anciens, `suivi/portion.py` revient aux règles de navigation.
+    - Pages affichées : `affichage` porte `rang, bloc, presentation_id, debut_ms, page_s, largeur_trace_px, mm_par_s_milliemes` ; `navigation` porte `rang, action, debut_ms` ; `longueur_page` porte `rang, page_s, debut_ms, largeur_trace_px, mm_par_s_milliemes` (largeur du tracé en px et base de temps en millièmes de mm/s, depuis la version 1.0.0-rc4). `debut_ms` est le début de la page affichée (ms, relatif au marqueur), après recentrage ou bornage. Ces champs suffisent à reconstituer les portions affichées sans réimplémenter les règles de navigation. `debut_ms` d'`affichage` et de `longueur_page`, et `page_s` d'`affichage`, existent depuis la version 1.0.0-rc3 : pour les journaux plus anciens, `suivi/portion.py` revient aux règles de navigation.
     - La chaîne s'ouvre, à chaque session, par une entrée `ouverture` : `lecteur, id_paquet, version_app, commit_app`. Le `sha256_paquet`, calculé en flux (tranches de 4 Mo, dans un Web Worker), est consigné dans une entrée `empreinte_paquet` dès qu'il est connu.
     - **Les réponses se reconstruisent à partir du seul journal** : chaque entrée `validation` contient la réponse complète, et chaque `reouverture` (Ctrl+Z) son rang. La réponse en vigueur est la dernière validation du rang, sauf si une réouverture l'a suivie.
 - **Sauvegarde** après chaque validation : la réponse et son entrée de journal s'écrivent dans la même transaction.
@@ -384,7 +384,7 @@ Le paquet `paquet_CONS_phaseX.relec` est produit par `discordances.py`.
   - la part d'artefacts ;
   - le contrôle d'intégrité : la chaîne est valide, et chaque export prolonge bien le précédent ;
   - la portion de la fenêtre réellement affichée (`suivi/portion.py`) : la part des réponses dont au moins 39 s des 40 s qui suivent le marqueur ont été affichées, et la liste des réponses validées avec moins de 30 s affichées après le marqueur (bloc, rang). Rien n'impose une durée minimale de lecture dans l'application.
-- **`portion.py`** calcule, pour chaque réponse, `vu_avant_s` et `vu_apres_s` : les secondes de [−40 ; 0[ et de [0 ; 40] affichées au moins une fois, sur toutes les sessions (union des pages lues dans le journal). Pour les entrées sans `debut_ms`, il applique les règles de navigation : page par défaut à chaque session, longueur de page gardée d'un segment à l'autre, page centrée sur t = 0 à l'affichage, centre gardé au changement de longueur, bornage. `python suivi/portion.py <export.json> [--regles]` les affiche par rang.
+- **`portion.py`** calcule, pour chaque réponse, `vu_avant_s` et `vu_apres_s` : les secondes de [−40 ; 0[ et de [0 ; 40] affichées au moins une fois, sur toutes les sessions (union des pages lues dans le journal). Pour les entrées sans `debut_ms`, il applique les règles de navigation de ces versions : page de 10 s (la page par défaut d'alors) à chaque session, longueur de page gardée d'un segment à l'autre, page centrée sur t = 0 à l'affichage, centre gardé au changement de longueur, bornage. `python suivi/portion.py <export.json> [--regles]` les affiche par rang.
 - **`discordances.py`** lit les exports de L1 et L2 d'une phase et retient les segments uniques dont les **premières** présentations divergent (oui/non, oui/ininterprétable, non/ininterprétable). Il en tire `paquet_CONS_phaseX.relec`, à partir du cache des signaux, dans un nouvel ordre et avec de nouveaux identifiants. Il n'utilise pas la clé.
   - Les exports sont reconnus par le SHA-256 de leur paquet, tel qu'engagé dans `engagements/phaseX.json`. Ils doivent être intègres (chaîne, rejeu, chaque export prolongeant le précédent) et complets ; sinon, refus.
   - La correspondance entre présentations et segments vient du cache. La première présentation d'un segment est, pour chaque lecteur, celle qu'il a lue en premier. En phase 2, les segments déjà présents en phase 1 sont écartés.
@@ -497,6 +497,7 @@ Claude Code s'arrête à la fin de chaque jalon pour faire valider.
 - **Ce que vous voyez.** Chaque segment est centré soit sur une stimulation (appel du prénom, claquement de mains ou stimulation nociceptive), soit sur un **instant sans stimulation**. Vous ne savez ni lequel, ni le type. Ne cherchez pas à le deviner : jugez le tracé.
 - **Réactivité** (terminologie ACNS 2021) : une modification de l'activité **cérébrale** de fond après la stimulation, en fréquence ou en amplitude, y compris une atténuation. Les artefacts seuls (muscle, mouvement, clignement) ne sont **pas** une réactivité : cochez « Artefact ».
 - **Ce que l'on compare** : les 40 s qui précèdent le marqueur et les 40 s qui le suivent. Le marqueur indique le début de la stimulation, qui peut durer plusieurs secondes : une réponse peut apparaître pendant ou après elle. Parcourez les 80 s du segment avant de répondre. Les montages longitudinal et transverse sont sur la même page.
+- **Réglages.** Vous pouvez changer la sensibilité, la longueur de page et les filtres ; ces réglages restent en place d'un segment à l'autre.
 - **Réponses** : *oui*, *non* ou *ininterprétable* (tracé trop artefacté ou de qualité insuffisante pour juger). Si le tracé est interprétable mais que vous hésitez, choisissez la réponse la plus probable.
 - **Types, si oui** (plusieurs possibles) :
   - *accélération du rythme de base* : apparition ou augmentation de rythmes plus rapides, ou diminution des ondes lentes, avec ou sans atténuation d'amplitude ;
@@ -521,7 +522,7 @@ fenetre_affichee_s: [-40, 40]      # relative au début de la stimulation ; juge
 marge_filtre_s: 5
 fs_cible_Hz: 256
 quantification: {type: int16, resolution_max_uV: 0.1}
-page_s: {defaut: 10, alternatives: [30]}
+page_s: {defaut: 20, alternatives: [10, 30]}
 sensibilite_uV_par_mm: {defaut: 10, affichee: true, paliers: [3, 5, 7, 10, 15, 20, 30, 50, 70, 100], ecg_defaut: 100}
 filtres: {passe_haut_Hz: 0.5, passe_bas_Hz: 70, coupe_bande_Hz: 50, ordre: 2, phase_nulle: true}
 montages_meme_page: [longitudinal_8, transverse_5, ecg]   # de haut en bas

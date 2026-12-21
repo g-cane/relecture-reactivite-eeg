@@ -377,7 +377,8 @@ l'identique et correspond toujours aux exports, puis écrit dans le dossier
 secret `releve_phase1.csv`, `releve_long_phase1.csv`, `consensus_phase1.csv` et
 `journal_levee_phase1.txt`. Les relevés portent, pour chaque réponse,
 `n_sessions`, `vu_avant_s` et `vu_apres_s` (secondes de [−40 ; 0[ et de [0 ; 40]
-réellement affichées). Pour les exports d'avant la version 1.0.0-rc3, ces
+réellement affichées), et `mm_par_s_final` (base de temps à la validation, en
+mm/s ; vide avant la version 1.0.0-rc4). Pour les exports d'avant la version 1.0.0-rc3, ces
 secondes sont déduites des règles de navigation, et `n_sessions` est vide.
 
 - Il refuse tant que L1, L2 et CONS ne sont pas complets, sauf avec
@@ -418,6 +419,7 @@ Les paquets de phase 2 ont été construits et engagés avec ceux de la phase 1
 | **Export modifié ou incomplet** | `suivi.py` le signale (code 1). Demandez un nouvel export au relecteur (« Exporter ») ; n'éditez jamais un export. |
 | **Écart de version** (avertissement à l'ouverture) | Le relecteur n'est pas sur l'adresse versionnée prévue, ou les paquets ont été construits pour une autre version. Vérifiez l'adresse ; si les paquets ne sont pas encore lus, reconstruisez-les à la bonne version (section 7) **avant** le commit des engagements. L'écart est consigné dans le journal. |
 | **« Ce paquet est déjà ouvert dans un autre onglet »** | Fermer l'autre onglet. |
+| **Bandeau « Fenêtre étroite »**, tracé tassé (« comme un myogramme ») | La fenêtre fait moins de 1600 px de large : le bandeau donne la base de temps en cours. Faites maximiser la fenêtre ou passer en plein écran (F11), idéalement sur un écran de 1920 px de large. La largeur du tracé et la base de temps sont journalisées (`affichage`, `longueur_page`, `fenetre_etroite`), et la base de temps finale est dans chaque réponse. |
 | **Bandeau « Votre navigateur peut effacer vos réponses »** | Le navigateur a refusé le stockage persistant (vu avec Opera). La lecture continue ; l'application le redemande à chaque fin de bloc et retire le bandeau dès qu'il est accordé. Insistez pour que le relecteur envoie l'export de chaque bloc, et conseillez Chrome ou Edge. |
 | **Verrou refusé** au second lancement | Le verrou n'est pas committé, ou un export a changé depuis. Ne modifiez pas le verrou : relancez le premier lancement après avoir compris l'écart. |
 | **Le hook refuse un commit** | Le message indique le chemin et la règle. Retirez le fichier fautif de l'index (`git restore --staged <fichier>`) ; ne contournez jamais le hook. |

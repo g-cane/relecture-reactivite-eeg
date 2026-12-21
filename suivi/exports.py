@@ -61,11 +61,15 @@ class Lecture:
     @property
     def reponses(self) -> list[dict[str, Any]]:
         """Réponses en vigueur (rejeu du journal du dernier export), par rang, avec la
-        portion de la fenêtre réellement affichée (``vu_avant_s``, ``vu_apres_s``)."""
+        portion de la fenêtre réellement affichée (``vu_avant_s``, ``vu_apres_s``) et la
+        base de temps finale en mm/s (``mm_par_s_final``, depuis 1.0.0-rc4)."""
         journal = self.journal
         vu = portions(journal)
         rien = {"vu_avant_s": 0.0, "vu_apres_s": 0.0}
-        return [{**r, **vu.get(int(r["rang"]), rien)} for r in rejouer(journal).values()]
+        return [
+            {**r, **vu.get(int(r["rang"]), rien), "mm_par_s_final": _mm_par_s(r)}
+            for r in rejouer(journal).values()
+        ]
 
     @property
     def complet(self) -> bool:
@@ -89,6 +93,12 @@ class Lecture:
     def derniere_activite_ms(self) -> int | None:
         h = [int(e["horodatage_ms"]) for e in self.journal if "horodatage_ms" in e]
         return max(h) if h else None
+
+
+def _mm_par_s(r: dict[str, Any]) -> float | str:
+    """Base de temps finale (mm/s) ; vide pour les réponses d'avant 1.0.0-rc4."""
+    v = r.get("mm_par_s_final_milliemes")
+    return "" if v is None else round(int(v) / 1000, 3)
 
 
 def sha256_fichier(chemin: Path) -> str:

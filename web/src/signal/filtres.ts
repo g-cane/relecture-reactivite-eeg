@@ -74,10 +74,8 @@ export function filtrer(r: ReglageFiltres, x: Float64Array): Float64Array {
   return filtfilt(coefficients(r), x);
 }
 
+/** Filtres actifs, tels que le bouton « Filtres » les affiche : « 0,5–70 Hz · 50 Hz ». */
 export function decrireFiltres(r: ReglageFiltres): string {
   const nb = (v: number) => String(v).replace(".", ",");
-  return (
-    `PH ${nb(r.passeHautHz)} Hz · PB ${nb(r.passeBasHz)} Hz · ` +
-    (r.coupeBande ? `CB ${COUPE_BANDE_HZ} Hz` : "CB inactif")
-  );
+  return `${nb(r.passeHautHz)}–${nb(r.passeBasHz)} Hz` + (r.coupeBande ? ` · ${COUPE_BANDE_HZ} Hz` : "");
 }

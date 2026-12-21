@@ -65,6 +65,7 @@ def reponse(ligne: dict, lecteur: str, phase: int, sha: str, rep: str, t: int) -
         "n_sessions": 1,
         "n_pages_vues": 3,
         "longueur_page_finale": 10,
+        "mm_par_s_final_milliemes": 30000 - 1000 * (ligne["rang"] % 3),
         "sensibilite_finale": 10,
         "filtres_finaux": {"passe_haut_mHz": 500, "passe_bas_mHz": 70_000, "coupe_bande": True},
         "rouverte": False,

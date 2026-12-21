@@ -268,7 +268,7 @@ export function dessiner(ctx: Pinceau, s: SignalPrepare, p: ParametresTrace): Di
   ctx.moveTo(d.gauche, Math.round(bas) + 0.5);
   ctx.lineTo(droite, Math.round(bas) + 0.5);
   ctx.stroke();
-  const pas = p.pageS <= 10 ? 1 : 5;
+  const pas = p.pageS <= 20 ? 1 : 5;
   ctx.fillStyle = COULEURS.texte;
   ctx.font = "12px system-ui, sans-serif";
   ctx.textBaseline = "top";

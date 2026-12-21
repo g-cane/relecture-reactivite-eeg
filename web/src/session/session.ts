@@ -48,6 +48,8 @@ export interface ReponseEnregistree {
   n_sessions: number;
   n_pages_vues: number;
   longueur_page_finale: number;
+  /** Base de temps à la validation, en millièmes de mm/s (entiers seulement). */
+  mm_par_s_final_milliemes: number | null;
   sensibilite_finale: number;
   filtres_finaux: FiltresEnregistres;
   rouverte: boolean;

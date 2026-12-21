@@ -421,7 +421,7 @@ for (const phase of [1, 2]) {
     expect(positions.size).toBe(p.plan.length);
     expect(suites.size).toBe(1);
     const suite = [...positions.values()][0] as number[];
-    expect([Math.min(...suite), Math.max(...suite)]).toEqual([-40_000, 30_000]);
+    expect([Math.min(...suite), Math.max(...suite)]).toEqual([-40_000, 20_000]);
     for (const [type, parCat] of parType) {
       const formes = new Set([...parCat.values()].map((s) => [...s].sort().join("|")));
       expect(formes.size, `structure de « ${type} » variable selon la catégorie`).toBe(1);

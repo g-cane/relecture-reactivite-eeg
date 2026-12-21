@@ -40,24 +40,24 @@
 <div>
 <h2>1. Ce qu'il vous faut</h2>
 <ul>
-  <li>Un ordinateur avec un écran de <b>1920 × 1080</b> au moins, et Chrome, Edge ou Firefox récent. Zoom du navigateur à <b>100 %</b> (<kbd>Ctrl</kbd>+<kbd>0</kbd>).</li>
+  <li>Un écran idéalement de <b>1920 px</b> de large, avec Chrome, Edge ou Firefox récent. Fenêtre <b>maximisée</b> ou plein écran (<kbd>F11</kbd>), zoom à <b>100 %</b> (<kbd>Ctrl</kbd>+<kbd>0</kbd>) ; sous 1600 px de large, un bandeau l'indique.</li>
   <li>Une <b>carte bancaire</b> (ou toute carte au format carte bancaire) pour calibrer l'écran.</li>
-  <li>Votre <b>paquet</b> <code>.relec</code>, reçu par le partage sécurisé du CHU ou sur une clé USB chiffrée.</li>
+  <li>Votre <b>paquet</b> <code>.relec</code> (partage sécurisé du CHU ou clé USB chiffrée).</li>
   <li>Votre <b>mot de passe</b> (16 caractères), reçu par un autre canal. Ne l'écrivez nulle part ; ne l'envoyez à personne.</li>
 </ul>
 
 <h2>2. Ouvrir le paquet</h2>
 <ol>
-  <li>Ouvrez l'adresse <b>versionnée</b> que l'investigateur vous a donnée, de la forme <code>https://g-cane.github.io/relecture-reactivite-eeg/v1.0/</code>. Gardez-la en favori : utilisez toujours la même.</li>
+  <li>Ouvrez l'adresse <b>versionnée</b> donnée par l'investigateur (<code>https://g-cane.github.io/relecture-reactivite-eeg/v1.0/</code>) ; gardez-la en favori et utilisez toujours la même.</li>
   <li>Choisissez le fichier <code>.relec</code>, tapez le mot de passe (majuscules ou minuscules ; tirets facultatifs), puis <b>Ouvrir</b>.</li>
-  <li>À chaque session, la lecture reprend exactement où vous l'aviez laissée, dans le même navigateur.</li>
+  <li>À chaque session, la lecture reprend où vous l'aviez laissée (même navigateur).</li>
 </ol>
-<p>Pour essayer sans aucune donnée : bouton <b>Essayer avec le paquet de démonstration</b> (son mot de passe est affiché à l'écran ; signaux simulés, aucune donnée de patient).</p>
+<p>Pour essayer sans aucune donnée : <b>Essayer avec le paquet de démonstration</b> (mot de passe affiché ; signaux simulés).</p>
 
 <h2>3. Première utilisation (une fois)</h2>
 <ul>
   <li><b>Profil</b> : initiales, spécialité, expérience de lecture.</li>
-  <li><b>Calibration</b> : posez la carte sur l'écran et ajustez le rectangle à sa largeur avec <b>−</b> et <b>+</b>. Ainsi, 10 µV/mm valent vraiment 10 µV par millimètre. Si le zoom change, l'application redemande la calibration.</li>
+  <li><b>Calibration</b> : posez la carte sur l'écran et ajustez le rectangle à sa largeur (<b>−</b>, <b>+</b>) : 10 µV/mm valent alors vraiment 10 µV par millimètre. Si le zoom change, elle est redemandée.</li>
   <li><b>Consignes</b> : lisez-les, cochez « J'ai lu et compris ces consignes ».</li>
 </ul>
 <p>La phase 1 commence par quelques segments d'<b>entraînement</b>, signalés comme tels. Vous pouvez en parler librement avec l'autre relecteur ; pour tous les autres segments, pas d'échange avant la séance de consensus.</p>
@@ -67,11 +67,10 @@
 <h2>4. L'écran de lecture</h2>
 <ul>
   <li>De haut en bas : bipolaire <b>longitudinal</b> (8 dérivations), <b>transverse</b> (5), puis l'<b>ECG</b> s'il existe. Négativité vers le haut.</li>
-  <li>Le trait vertical <b>« Stim »</b> marque t = 0 : le <b>début</b> de la stimulation, qui peut durer plusieurs secondes ; une réponse peut apparaître pendant ou après elle. Le segment couvre <b>de −40 s à +40 s</b> ; la page affichée fait <b>10 s</b> (ou 30 s) et s'ouvre centrée sur le marqueur.</li>
-  <li>La <b>frise « Position »</b>, sous la barre d'outils, représente les 80 s, graduées toutes les 10 s : −40 s à gauche, +40 s à droite, « Stim » au milieu. La barre bleue est la page affichée ; « Page suivante » la pousse vers la droite. Un clic ouvre la page qui contient l'instant visé.</li>
-  <li><b>Sensibilité</b> : 10 µV/mm à l'ouverture, toujours affichée ; ECG à part (100 µV/mm). Barre d'échelle : 50 µV sur 1 s. La base de temps effective est affichée en mm/s.</li>
-  <li><b>Filtres</b> (bouton « Filtres ») : passe-haut 0,5 Hz, passe-bas 70 Hz et coupe-bande 50 Hz par défaut. Sensibilité, filtres et longueur de page restent réglés d'un segment à l'autre.</li>
-  <li>En-tête : phase, bloc, segment, et la progression.</li>
+  <li>Le trait vertical <b>« Stim »</b> marque t = 0 : le <b>début</b> de la stimulation, qui peut durer plusieurs secondes ; une réponse peut apparaître pendant ou après elle. Le segment couvre <b>de −40 s à +40 s</b> ; la page affichée fait <b>20 s</b> (ou 10 s, ou 30 s : bouton de la page ou <kbd>P</kbd>) et s'ouvre centrée sur le marqueur.</li>
+  <li>La <b>frise « Position »</b> représente les 80 s, graduées toutes les 10 s : −40 s à gauche, +40 s à droite, « Stim » au milieu. La barre bleue est la page affichée ; un clic ouvre la page qui contient l'instant visé.</li>
+  <li><b>Sensibilité</b> : 10 µV/mm à l'ouverture, toujours affichée ; ECG à part (100 µV/mm). Barre d'échelle : 50 µV sur 1 s. Base de temps affichée en mm/s.</li>
+  <li><b>Filtres</b> : le bouton « Filtres : 0,5–70 Hz · 50 Hz ▾ » montre les filtres actifs et ouvre leur menu (ou <kbd>F</kbd>) ; il se colore si un réglage diffère des valeurs par défaut. Vous pouvez changer la sensibilité, la longueur de page et les filtres ; ces réglages <b>restent en place d'un segment à l'autre</b>.</li>
 </ul>
 
 <h2>5. Coter un segment</h2>
@@ -94,7 +93,7 @@
     <tr><td><kbd>A</kbd> <kbd>R</kbd> <kbd>S</kbd> <kbd>X</kbd></td><td>Types : accélération, ralentissement, SIRPIDs, autre</td><td><kbd>Maj</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>Demi-page</td></tr>
     <tr><td><kbd>T</kbd></td><td>Artefact</td><td><kbd>Origine</kbd></td><td>Recentrer la page sur le marqueur</td></tr>
     <tr><td><kbd>Entrée</kbd></td><td>Valider</td><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Sensibilité : agrandir, réduire les tracés</td></tr>
-    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Rouvrir le segment précédent</td><td><kbd>P</kbd></td><td>Page de 10 s ou de 30 s</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Rouvrir le segment précédent</td><td><kbd>P</kbd> · <kbd>F</kbd></td><td>Page de 10, 20 ou 30 s · menu des filtres</td></tr>
     <tr><td><kbd>Échap</kbd></td><td>Pause (tracé masqué) ; <kbd>Échap</kbd> à nouveau pour reprendre</td><td>Souris</td><td>Tous les boutons, la frise, les listes</td></tr>
   </tbody>
 </table>
@@ -129,7 +128,7 @@
     <tr><td>Données du navigateur effacées</td><td>Même procédure, avec votre dernier export. À défaut, prévenez l'investigateur.</td></tr>
     <tr><td>Export introuvable</td><td>Cherchez <code>export_</code> dans <i>Téléchargements</i>, ou utilisez <b>Exporter</b>.</td></tr>
     <tr><td>Avertissement de version</td><td>Vous n'êtes pas sur l'adresse attendue : prévenez l'investigateur avant de continuer.</td></tr>
-    <tr><td>Fenêtre trop étroite, tracés trop petits</td><td>Agrandissez la fenêtre (1280 px au moins), zoom à 100 %, puis refaites la calibration si elle est demandée.</td></tr>
+    <tr><td>Fenêtre trop étroite, tracés trop petits</td><td>Maximisez la fenêtre ou passez en plein écran (<kbd>F11</kbd>) ; zoom à 100 %, puis recalibrez si c'est demandé.</td></tr>
     <tr><td>Toute autre difficulté</td><td>Notez ce qui s'est passé (écran, heure) et contactez l'investigateur. N'essayez pas de corriger un fichier.</td></tr>
   </tbody>
 </table>

@@ -147,3 +147,23 @@ def test_ligne_de_commande(tmp_path, capsys):
     assert portion.main([str(chemin), "--regles"]) == 0
     assert capsys.readouterr().out == nouveau
     assert all("debut_ms" not in e["details"] for e in portion.sans_debut_de_page(j.entrees)[:2])
+
+
+def test_page_de_20_s(tmp_path, capsys):
+    """Page de 20 s à l'ouverture (1.0.0-rc4) : mêmes portions par les champs du journal
+    et par les règles, avec ``--page-defaut 20``."""
+    import json
+
+    from suivi import portion
+
+    j = J()("affichage", rang=1, debut_ms=-10000, page_s=20)
+    j("navigation", rang=1, action="page_suivante", debut_ms=10000)
+    j("longueur_page", rang=1, page_s=30, debut_ms=5000)
+    j("longueur_page", rang=1, page_s=10, debut_ms=15000)
+    chemin = tmp_path / "export_x.json"
+    chemin.write_text(json.dumps({"journal": j.entrees}), encoding="utf-8")
+    assert portion.main([str(chemin)]) == 0
+    nouveau = capsys.readouterr().out
+    assert nouveau == "rang 1 : 10 s avant, 35 s après\n"
+    assert portion.main([str(chemin), "--regles", "--page-defaut", "20"]) == 0
+    assert capsys.readouterr().out == nouveau

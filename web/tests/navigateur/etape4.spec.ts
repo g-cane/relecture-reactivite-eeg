@@ -96,14 +96,15 @@ test.describe("fenêtre étroite", () => {
   test.use({ viewport: { width: 1200, height: 800 } });
   test("l'avertissement non bloquant est consigné dans le journal", async ({ page }) => {
     await ouvrirDemo(page);
-    await expect(page.locator(".bandeau-avertissement").first()).toContainText("1280 px");
-    await page.setViewportSize({ width: 1366, height: 800 });
-    await expect(page.locator(".bandeau-avertissement").first()).toBeHidden();
+    await expect(page.locator(".bandeau-largeur")).toContainText("Fenêtre étroite");
+    await page.setViewportSize({ width: 1920, height: 800 });
+    await expect(page.locator(".bandeau-largeur")).toBeHidden();
     const x = await exporter(page);
     const largeur = x.journal.filter((e) => e.type === "fenetre_etroite").map((e) => e.details);
+    // À l'ouverture, aucun tracé : largeur du tracé et base de temps nulles.
     expect(largeur).toEqual([
-      { largeur_px: 1200, etroite: true },
-      { largeur_px: 1366, etroite: false },
+      { largeur_px: 1200, etroite: true, largeur_trace_px: null, mm_par_s_milliemes: null },
+      { largeur_px: 1920, etroite: false, largeur_trace_px: expect.any(Number), mm_par_s_milliemes: expect.any(Number) },
     ]);
   });
 });
@@ -142,9 +143,9 @@ test("verrouillage après 15 min : signal effacé, mauvais mot de passe sans per
   const x = await exporter(page);
   const types = x.journal.map((e) => e.type);
   expect(types).toEqual(expect.arrayContaining(["verrouillage", "deverrouillage_refuse", "deverrouillage"]));
-  // Même page qu'avant le verrouillage : la page suivante démarre à +15 s.
+  // Même page qu'avant le verrouillage (pages de 20 s) : la page suivante démarre à +20 s.
   const nav = x.journal.filter((e) => e.type === "navigation").map((e) => e.details.debut_ms);
-  expect(nav).toEqual([5000, 15000]);
+  expect(nav).toEqual([10000, 20000]);
   const sens = x.journal.filter((e) => e.type === "sensibilite").map((e) => e.details.uV_par_mm);
   expect(sens).toEqual([7]);
 });

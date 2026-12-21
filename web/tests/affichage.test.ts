@@ -6,7 +6,10 @@ import {
   borner,
   bornesPage,
   debutCentre,
+  estDureePage,
   mmParSeconde,
+  PAGE_DEFAUT_S,
+  pageSuivante,
   pageContenant,
   palierVoisin,
   reperesFrise,
@@ -458,5 +461,23 @@ describe("bande des graduations", () => {
       const { y } = pointsTrace(ecg!, s, d, p as Parameters<typeof disposer>[1]);
       expect(Math.max(...y)).toBeLessThan(d.hautAxe);
     }
+  });
+});
+
+describe("longueur de page", () => {
+  it("10, 20 et 30 s ; 20 s par défaut ; cycle 10 → 20 → 30 → 10", () => {
+    expect(PAGE_DEFAUT_S).toBe(20);
+    expect([10, 20, 30].map(estDureePage)).toEqual([true, true, true]);
+    expect([0, 15, 40, "20", null].map(estDureePage)).toEqual([false, false, false, false, false]);
+    expect(pageSuivante(10)).toBe(20);
+    expect(pageSuivante(20)).toBe(30);
+    expect(pageSuivante(30)).toBe(10);
+  });
+
+  it("base de temps inversement proportionnelle à la page", () => {
+    const pxParMm = 3.78;
+    const largeur = 860;
+    expect(mmParSeconde(largeur, pxParMm, 10) / mmParSeconde(largeur, pxParMm, 20)).toBeCloseTo(2, 9);
+    expect(mmParSeconde(largeur, pxParMm, 30)).toBeCloseTo(largeur / pxParMm / 30, 9);
   });
 });

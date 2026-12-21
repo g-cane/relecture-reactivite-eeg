@@ -164,6 +164,8 @@ export class Application {
   /** Présentation en cours : clé de son temps actif sauvegardé, et nombre de sessions. */
   #cleChrono: number | null = null;
   #nSessions = 1;
+  /** Base de temps du tracé affiché (mm/s), ou null : pour le bandeau de largeur. */
+  surBaseDeTemps: ((mmParS: number | null) => void) | null = null;
 
   constructor(racine: HTMLElement) {
     this.#racine = racine;
@@ -209,7 +211,16 @@ export class Application {
   /** Rappel de surveillerLargeur : consigné dès qu'un journal est ouvert. */
   largeurFenetre(largeur: number, etroite: boolean): void {
     this.#largeur = { largeur, etroite };
-    this.#consigner("fenetre_etroite", { largeur_px: Math.round(largeur), etroite });
+    this.#consigner("fenetre_etroite", { largeur_px: Math.round(largeur), etroite, ...this.#mesureTrace() });
+  }
+
+  /** Largeur du tracé (px) et base de temps (millièmes de mm/s) : null hors de la lecture. */
+  #mesureTrace(): { largeur_trace_px: number | null; mm_par_s_milliemes: number | null } {
+    const ecran = this.#ecran;
+    const m = ecran && this.#racine.contains(ecran.racine) ? ecran.mesureTrace : null;
+    return m
+      ? { largeur_trace_px: Math.round(m.largeurPx), mm_par_s_milliemes: Math.round(m.mmParS * 1000) }
+      : { largeur_trace_px: null, mm_par_s_milliemes: null };
   }
 
   /** Rappel de surveillerZoom. */
@@ -219,6 +230,8 @@ export class Application {
 
   #afficher(...noeuds: Node[]): void {
     this.#racine.replaceChildren(...this.#avertissements, ...noeuds);
+    const ecran = this.#ecran;
+    this.surBaseDeTemps?.(ecran && noeuds.includes(ecran.racine) ? (ecran.mesureTrace?.mmParS ?? null) : null);
   }
 
   #consigner(type: TypeEntree, details: Record<string, unknown>): void {
@@ -505,7 +518,12 @@ export class Application {
   #evenement(rang: number, e: EvenementLecture): void {
     switch (e.type) {
       case "longueur_page":
-        this.#consigner("longueur_page", { rang, page_s: e.pageS, debut_ms: Math.round(e.debutS * 1000) });
+        this.#consigner("longueur_page", {
+          rang,
+          page_s: e.pageS,
+          debut_ms: Math.round(e.debutS * 1000),
+          ...this.#mesureTrace(),
+        });
         break;
       case "sensibilite":
       case "sensibilite_ecg":
@@ -557,6 +575,7 @@ export class Application {
       panneau: panneau.racine,
       surReprendre: () => this.#pause(false),
       surEvenement: (e) => this.#evenement(l.rang, e),
+      surBaseDeTemps: (mm) => this.surBaseDeTemps?.(mm),
       actionsEntete: [exporter],
       ...(reprise ? { reprise } : {}),
     });
@@ -581,6 +600,7 @@ export class Application {
       presentation_id: l.presentation_id,
       debut_ms: Math.round(this.#ecran.debutS * 1000),
       page_s: (this.#reglages as Reglages).pageS,
+      ...this.#mesureTrace(),
     });
     this.#chrono = new ChronoActif(INACTIVITE_MAX_S);
     const sauve = this.#meta.chrono as ChronoSauve | undefined;
@@ -639,6 +659,7 @@ export class Application {
       n_sessions: this.#nSessions,
       n_pages_vues: ecran.nPagesVues,
       longueur_page_finale: r.pageS,
+      mm_par_s_final_milliemes: this.#mesureTrace().mm_par_s_milliemes,
       sensibilite_finale: r.uvParMmEeg,
       filtres_finaux: filtresEnregistres(r.filtres),
       rouverte: s.rouverte,

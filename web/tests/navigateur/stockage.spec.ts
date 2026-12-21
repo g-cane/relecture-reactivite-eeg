@@ -93,3 +93,31 @@ test("persist() accordé d'emblée : ni bandeau, ni nouvelle entrée en fin de b
   await expect(page.locator(".bandeau-stockage")).toHaveCount(0);
   expect(await etatsJournalises(page)).toEqual([true]);
 });
+
+test("persist() refusé dans une fenêtre de 1272 px : les deux bandeaux, sans gêner le tracé", async ({ page }) => {
+  await page.setViewportSize({ width: 1272, height: 900 });
+  await page.addInitScript(simulerPersist, [false]);
+  await ouvrirDemo(page);
+  const stockage = page.locator(".bandeau-stockage");
+  const largeur = page.locator(".bandeau-largeur");
+  await expect(stockage).toHaveText(BANDEAU);
+  await expect(largeur).toBeVisible();
+  await expect(largeur).toHaveText(/^Fenêtre étroite : agrandissez-la ou passez en plein écran \(F11\)\. Base de temps actuelle : \d+,\d mm\/s\.$/);
+  const trace = page.locator(".zone-trace canvas");
+  await expect(trace).toBeVisible();
+  type Boite = { x: number; y: number; width: number; height: number };
+  const boite = async (l: typeof trace): Promise<Boite> => (await l.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const bs = await boite(stockage);
+  const bl = await boite(largeur);
+  const bt = await boite(trace);
+  // Aucun chevauchement : ni entre les bandeaux, ni avec le tracé.
+  const disjoints = (a: Boite, b: Boite) =>
+    a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5 || a.x + a.width <= b.x || b.x + b.width <= a.x;
+  expect(disjoints(bs, bl)).toBe(true);
+  expect(disjoints(bs, bt)).toBe(true);
+  expect(disjoints(bl, bt)).toBe(true);
+  // Le tracé tient dans la fenêtre, et la cotation marche.
+  expect(bt.y + bt.height).toBeLessThanOrEqual(900 + 0.5);
+  await page.keyboard.press("n");
+  await expect(page.locator(".cotation .choix", { hasText: "Non" }).first()).toHaveAttribute("aria-pressed", "true");
+});

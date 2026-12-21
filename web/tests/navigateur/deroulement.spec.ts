@@ -122,7 +122,7 @@ test("pause : tracé masqué, puis retour à la même page avec les mêmes régl
   await expect(presse(page, "Oui")).toHaveAttribute("aria-pressed", "false");
   expect(await image()).toBe(avant);
   await expect(page.getByLabel("Sensibilité EEG")).toHaveValue("15");
-  await expect(page.locator(".bouton-page")).toHaveText("30 s ⇄ 10 s");
+  await expect(page.locator(".bouton-page")).toHaveText("30 s");
   // Reprise à la souris aussi.
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Reprendre/ }).click();
@@ -145,12 +145,14 @@ test("les réglages suivent le lecteur d'un segment à l'autre", async ({ page }
   await ouvrirDemo(page);
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("p");
-  await page.getByRole("button", { name: "Filtres" }).click();
+  await page.getByRole("button", { name: /^Filtres/ }).click();
   await page.getByLabel("Passe-haut").selectOption("1");
   await page.keyboard.press("n");
   await page.keyboard.press("Enter");
   await expect(position(page)).toHaveText("Phase 1 — entraînement — segment 2/2");
   await expect(page.getByLabel("Sensibilité EEG")).toHaveValue("7");
-  await expect(page.locator(".bouton-page")).toHaveText("30 s ⇄ 10 s");
-  await expect(page.locator(".resume-filtres")).toHaveText("PH 1 Hz · PB 70 Hz · CB 50 Hz");
+  await expect(page.locator(".bouton-page")).toHaveText("30 s");
+  // Pas de retour automatique aux valeurs par défaut : le bouton reste en couleur.
+  await expect(page.locator(".bouton-filtres")).toHaveText("Filtres : 1–70 Hz · 50 Hz ▾");
+  await expect(page.locator(".bouton-filtres")).toHaveClass(/modifie/);
 });

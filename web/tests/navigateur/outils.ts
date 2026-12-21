@@ -105,3 +105,25 @@ export function metaStockee(page: Page, cle: string): Promise<unknown> {
     return v;
   }, cle);
 }
+
+/** Entrées du journal stocké (IndexedDB) : type et détails. */
+export function entreesStockees(page: Page): Promise<{ type: string; details: Record<string, unknown> }[]> {
+  return page.evaluate(async () => {
+    const nom = (await indexedDB.databases())
+      .map((b) => b.name ?? "")
+      .find((n) => n.startsWith("relecture_") && !n.startsWith("relecture_lecteur_"));
+    if (!nom) return [];
+    const db = await new Promise<IDBDatabase>((ok, ko) => {
+      const r = indexedDB.open(nom);
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+    const entrees = await new Promise<{ type: string; details: Record<string, unknown> }[]>((ok, ko) => {
+      const r = db.transaction("journal").objectStore("journal").getAll();
+      r.onsuccess = () => ok(r.result as { type: string; details: Record<string, unknown> }[]);
+      r.onerror = () => ko(r.error);
+    });
+    db.close();
+    return entrees.map((e) => ({ type: e.type, details: e.details }));
+  });
+}

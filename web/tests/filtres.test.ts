@@ -50,10 +50,9 @@ describe("filtres", () => {
     expect(() => filtfilt(c, new Float64Array(c.padlen))).toThrow();
   });
 
-  it("clé et description identiques à celles de Python", () => {
+  it("clé identique à celle de Python ; description du bouton des filtres", () => {
     expect(cleReglage({ passeHautHz: 0.16, passeBasHz: 35, coupeBande: false })).toBe("0.16|35|0");
-    expect(decrireFiltres({ passeHautHz: 0.5, passeBasHz: 70, coupeBande: true })).toBe(
-      "PH 0,5 Hz · PB 70 Hz · CB 50 Hz",
-    );
+    expect(decrireFiltres({ passeHautHz: 0.5, passeBasHz: 70, coupeBande: true })).toBe("0,5–70 Hz · 50 Hz");
+    expect(decrireFiltres({ passeHautHz: 0.16, passeBasHz: 15, coupeBande: false })).toBe("0,16–15 Hz");
   });
 });

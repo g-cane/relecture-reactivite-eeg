@@ -138,13 +138,13 @@ async function jusquAuBord(page: Page, sens: 1 | -1): Promise<number[]> {
   throw new Error("la barre n'atteint pas le bord");
 }
 
-test("frise : −40 s à gauche, +40 s à droite ; la barre suit la navigation, en 10 s et en 30 s ; clic", async ({
+test("frise : −40 s à gauche, +40 s à droite ; la barre suit la navigation, en 20, 30 et 10 s ; clic", async ({
   page,
 }) => {
   await ouvrirDemo(page, MOT_DE_PASSE_DEMO, paquetDemo());
   await page.locator(".zone-trace").click({ position: { x: 5, y: 5 } }); // le clavier vise l'écran de lecture
 
-  // Ouverture : page de 10 s centrée sur le marqueur.
+  // Ouverture : page de 20 s (par défaut) centrée sur le marqueur.
   const f0 = await frise(page);
   expect((f0.g + f0.d) / 2).toBeCloseTo(f0.marqueur, 1);
 
@@ -164,10 +164,10 @@ test("frise : −40 s à gauche, +40 s à droite ; la barre suit la navigation, 
   expect(g0[0]).toMatchObject({ t: -40 }); // le tracé commence à −40 s, à gauche
   for (let i = 1; i < g0.length; i++) expect(g0[i]!.t).toBeGreaterThan(g0[i - 1]!.t); // le temps croît vers la droite
 
-  // Échelle de la frise : 80 s de L à R ; le marqueur est au milieu (40 s) ; barre = 10/80.
+  // Échelle de la frise : 80 s de L à R ; le marqueur est au milieu (40 s) ; barre = 20/80.
   expect(R).toBeGreaterThan(L);
   expect(fG.marqueur).toBeCloseTo(L + (R - L) / 2, 1);
-  expect(fG.d - fG.g).toBeCloseTo(((R - L) * 10) / 80, 1);
+  expect(fG.d - fG.g).toBeCloseTo(((R - L) * 20) / 80, 1);
   const tDe = (x: number) => -40 + (80 * (x - L)) / (R - L);
 
   // Repères toutes les 10 s : −40 s au bord gauche, +40 s au bord droit, Stim au milieu.
@@ -199,6 +199,16 @@ test("frise : −40 s à gauche, +40 s à droite ; la barre suit la navigation, 
   for (let i = 1; i < gauche30.length; i++) expect(gauche30[i]!).toBeLessThan(gauche30[i - 1]!);
   expect((await frise(page)).g).toBeCloseTo(L, 1);
   expect((await graduations(page))[0]).toMatchObject({ t: -40 });
+
+  // P encore : pages de 10 s, mêmes règles.
+  await page.keyboard.press("p");
+  await page.keyboard.press("Home");
+  const f10 = await frise(page);
+  expect(f10.d - f10.g).toBeCloseTo(((R - L) * 10) / 80, 1);
+  expect((f10.g + f10.d) / 2).toBeCloseTo(f10.marqueur, 1);
+  const droite10 = await jusquAuBord(page, 1);
+  for (let i = 1; i < droite10.length; i++) expect(droite10[i]!).toBeGreaterThan(droite10[i - 1]!);
+  expect((await frise(page)).d).toBeCloseTo(R, 1);
 });
 
 test("tracé : dents de scie sur T3, Fp1–T3 monte de gauche à droite, première chute sous le marqueur", async ({
@@ -229,7 +239,9 @@ test("tracé : dents de scie sur T3, Fp1–T3 monte de gauche à droite, premiè
   const chutes = sauts.filter((s) => s.sens > 0);
   expect(montees).toHaveLength(1);
   expect(Math.abs(montees[0]!.x - (xStim - pxParS))).toBeLessThan(3); // montée brutale à −1 s
-  expect(chutes.map((s) => Math.round((s.x - xStim) / pxParS) + 0)).toEqual([0, 1, 2, 3, 4, 5]);
+  // Page de 20 s centrée : une chute par seconde de 0 à +9 s (celle de +10 s tombe au bord).
+  const tChutes = chutes.map((s) => Math.round((s.x - xStim) / pxParS) + 0);
+  expect(tChutes.filter((t) => t < 10)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   expect(Math.abs(chutes[0]!.x - xStim)).toBeLessThan(2); // première chute sous le marqueur
   for (let t = 0; t < 4; t++) {
     const i1 = x.findIndex((v) => v >= xStim + (t + 0.2) * pxParS);

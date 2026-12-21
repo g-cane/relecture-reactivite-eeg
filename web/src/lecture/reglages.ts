@@ -1,6 +1,6 @@
 // Réglages de lecture qui suivent le lecteur d'un segment à l'autre (§ 6.3).
 import type { ReglageFiltres } from "../signal/filtres";
-import type { DureePage } from "./geometrie";
+import { type DureePage, estDureePage, PAGE_DEFAUT_S } from "./geometrie";
 
 export interface Reglages {
   pageS: DureePage;
@@ -38,7 +38,7 @@ export function lireConfigLecture(c: Record<string, unknown>): ConfigLecture {
 
 export function reglagesInitiaux(c: ConfigLecture): Reglages {
   return {
-    pageS: (c.page_s.defaut === 30 ? 30 : 10) as DureePage,
+    pageS: estDureePage(c.page_s.defaut) ? c.page_s.defaut : PAGE_DEFAUT_S,
     uvParMmEeg: c.sensibilite_uV_par_mm.defaut,
     uvParMmEcg: c.sensibilite_uV_par_mm.ecg_defaut,
     filtres: {

@@ -12,14 +12,16 @@ test.describe("captures", () => {
   for (const [largeur, hauteur] of [
     [1920, 1080],
     [1366, 768],
+    [1272, 900],
   ] as const) {
     test.describe(`${largeur} × ${hauteur}`, () => {
       test.use({ viewport: { width: largeur, height: hauteur }, deviceScaleFactor: 2 });
-      test(`pages de 10 s et 30 s, ${largeur} × ${hauteur}`, async ({ page }) => {
+      test(`pages de 20, 30 et 10 s, ${largeur} × ${hauteur}`, async ({ page }) => {
         await ouvrirDemo(page);
-        await page.screenshot({ path: join(dossier, `lecture_10s_${largeur}x${hauteur}.png`) });
-        await page.keyboard.press("p");
-        await page.screenshot({ path: join(dossier, `lecture_30s_${largeur}x${hauteur}.png`) });
+        for (const s of [20, 30, 10]) {
+          await page.screenshot({ path: join(dossier, `lecture_${s}s_${largeur}x${hauteur}.png`) });
+          await page.keyboard.press("p");
+        }
       });
     });
   }
@@ -38,6 +40,18 @@ test.describe("captures", () => {
       await page.keyboard.press("o");
       await page.keyboard.press("Enter");
       await page.screenshot({ path: join(dossier, "c_cotation_incomplete.png") });
+    });
+  });
+
+  test.describe("filtres 1920 × 1080", () => {
+    test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 });
+    test("bouton des filtres, menu ouvert puis réglage modifié", async ({ page }) => {
+      await ouvrirDemo(page);
+      await page.keyboard.press("f");
+      await page.screenshot({ path: join(dossier, "d_filtres_menu.png") });
+      await page.getByLabel("Passe-bas").selectOption("30");
+      await page.keyboard.press("f");
+      await page.screenshot({ path: join(dossier, "e_filtres_modifies.png") });
     });
   });
 });

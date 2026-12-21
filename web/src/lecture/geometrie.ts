@@ -1,8 +1,18 @@
 // Géométrie de l'écran de lecture (§ 6.3) : pages, bornes de navigation,
 // conversions temps → abscisse et µV → ordonnée (négativité vers le haut).
 
-export const PAGES_S = [10, 30] as const;
+export const PAGES_S = [10, 20, 30] as const;
 export type DureePage = (typeof PAGES_S)[number];
+export const PAGE_DEFAUT_S: DureePage = 20;
+
+export function estDureePage(v: unknown): v is DureePage {
+  return (PAGES_S as readonly unknown[]).includes(v);
+}
+
+/** Longueur suivante dans le cycle 10 → 20 → 30 → 10 s (touche P). */
+export function pageSuivante(pageS: DureePage): DureePage {
+  return PAGES_S[(PAGES_S.indexOf(pageS) + 1) % PAGES_S.length] as DureePage;
+}
 
 export interface Bornes {
   /** Début de page minimal et maximal, en secondes relatives au marqueur. */
